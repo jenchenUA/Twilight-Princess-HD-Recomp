@@ -736,7 +736,12 @@ HLE(gx2, GX2CopySurfaceEx) {
             LOG("[gx2] GX2CopySurfaceEx: partial rect %u,%u-%u,%u not copied (lr=%08X)", ld32(r), ld32(r + 4), ld32(r + 8), ld32(r + 12), c->lr);
     }
 }
+namespace interp { extern bool g_hold; }  // interp.cpp: this pass only draws (frame interpolation)
 HLE(gx2, GX2CopyColorBufferToScanBuffer) {
+    // The GamePad picture on interpolation's hold passes: the game draws parts of it (the pause menu) only in the
+    // logic pass's steps a hold pass skips, so its buffer is cleared and empty there and the GamePad screen
+    // flickered black. It keeps the logic pass's picture (30 Hz, as on the console); the TV is still interpolated.
+    if (arg(c, 1) == 4 && interp::g_hold) return;
     std::vector<uint32> p;
     put_struct(p, arg(c, 0), kColorBufferWords);
     p.push_back(arg(c, 1));
