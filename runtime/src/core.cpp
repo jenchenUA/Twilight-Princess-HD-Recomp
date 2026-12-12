@@ -9,6 +9,9 @@
 #include <zlib.h>
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -32,6 +35,9 @@ std::string save_dir = "save";
 }  // namespace config
 
 static std::mutex g_log_mutex;
+#ifdef __ANDROID__
+static int g_log_fd = -1;  // logs/game.log (log_file_open); written under g_log_mutex
+#endif
 
 // the last log lines, kept for crash logs (crash handlers read them without the lock)
 static constexpr int kLogRing = 200, kLogLine = 240;
@@ -49,12 +55,41 @@ void log_msg(const char* fmt, ...) {
     va_end(ap2);
     g_log_next++;
 #ifdef __ANDROID__
+    if (g_log_fd >= 0) {
+        char full[1024];
+        va_list ap3;
+        va_copy(ap3, ap);
+        int n = vsnprintf(full, sizeof full - 1, fmt, ap3);
+        va_end(ap3);
+        if (n > (int)sizeof full - 2) n = sizeof full - 2;
+        if (n >= 0) {
+            full[n++] = '\n';
+            (void)!write(g_log_fd, full, n);
+        }
+    }
     __android_log_vprint(ANDROID_LOG_INFO, "tphd", fmt, ap);  // adb logcat -s tphd
     va_end(ap);
 #else
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     fputc('\n', stderr);
+#endif
+}
+
+#ifdef __ANDROID__
+static void log_fd_out(int fd, const char* s, size_t n) { (void)!write(fd, s, n); }
+#endif
+void log_file_open(const char* path, const char* previous) {
+#ifdef __ANDROID__
+    std::lock_guard<std::mutex> lk(g_log_mutex);
+    if (g_log_fd >= 0) return;
+    if (const char* slash = strrchr(path, '/')) mkdir(std::string(path, slash - path).c_str(), 0755);
+    rename(path, previous);  // the previous session's log (none: nothing to keep)
+    g_log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
+    if (g_log_fd >= 0) log_ring_write(g_log_fd, log_fd_out);  // what was logged before (mutex held: no new lines)
+#else
+    (void)path;
+    (void)previous;
 #endif
 }
 

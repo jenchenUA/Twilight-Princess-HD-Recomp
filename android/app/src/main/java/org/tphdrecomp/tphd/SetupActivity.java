@@ -85,6 +85,9 @@ public class SetupActivity extends Activity {
         language = add(more, Style.button(this, getString(R.string.language_button), v -> languageDialog()));
         add(more, Style.button(this, getString(R.string.app_language), v -> appLanguageDialog()));
         root.addView(more);
+        LinearLayout help = row();
+        add(help, Style.button(this, getString(R.string.share_log), v -> LogShare.share(this)));
+        root.addView(help);
         extras = Style.text(this, "", 13, Style.MUTED);
         extras.setGravity(Gravity.CENTER);
         extras.setPadding(0, (int) (8 * dp), 0, 0);
@@ -132,7 +135,36 @@ public class SetupActivity extends Activity {
         return b;
     }
 
-    @Override protected void onResume() { super.onResume(); handler.post(tick); }
+    @Override protected void onResume() {
+        super.onResume();
+        handler.post(tick);
+        crashNote();
+    }
+
+    /** Once after the game ended abnormally (crash, not responding, killed for memory): offer the problem report. */
+    private void crashNote() {
+        android.app.ApplicationExitInfo e = LogShare.unseenCrash(this);
+        if (e == null) return;
+        LogShare.markSeen(this, e);
+        LinearLayout body = column();
+        String when = new java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault())
+            .format(new java.util.Date(e.getTimestamp()));
+        TextView text = Style.text(this, getString(R.string.crash_note, when, LogShare.reasonName(e.getReason())), 15, Style.CREAM);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(0, 0, 0, (int) (12 * Style.dp(this)));
+        body.addView(text);
+        AlertDialog[] dialog = new AlertDialog[1];
+        LinearLayout buttons = row();
+        Button share = add(buttons, Style.button(this, getString(R.string.share_log), v -> {
+            dialog[0].dismiss();
+            LogShare.share(this);
+        }));
+        add(buttons, Style.button(this, getString(R.string.dialog_close), v -> dialog[0].dismiss()));
+        body.addView(buttons);
+        dialog[0] = Style.dialog(this, getString(R.string.crash_title), body);
+        dialog[0].show();
+        share.requestFocus();
+    }
     @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
 
     @Override protected void onSaveInstanceState(Bundle out) {

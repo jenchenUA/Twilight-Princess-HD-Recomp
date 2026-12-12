@@ -85,4 +85,9 @@
     <string name="app_language">App language</string>
     <string name="app_language_system">As the system</string>
     <string name="app_language_note">The language of these screens and the drawer. The game\'s own text is chosen with Game language.</string>
+    <string name="share_log">Share log</string>
+    <string name="share_log_subject">Twilight Princess HD Recomp problem report</string>
+    <string name="share_log_failed">Could not make the report: %1$s</string>
+    <string name="crash_title">The game stopped</string>
+    <string name="crash_note">The game ended unexpectedly last time (%1$s: %2$s). A report with the game\'s logs and this device\'s details, no saves or game files, can help find the cause. You choose where it goes.</string>
 </resources>

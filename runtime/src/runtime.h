@@ -147,6 +147,10 @@ void log_msg(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 #define LOG(...) log_msg(__VA_ARGS__)
 // writes the last ~200 log lines through out(fd, text, len) (used by crash logs; no locking)
 void log_ring_write(int fd, void (*out)(int, const char*, size_t));
+// Android: every log line also goes to `path` (logs/game.log in the app's files folder, which the setup
+// screen's "Share log" sends); the previous session's file is kept as `previous`. Lines logged before are
+// written first (the ring above). Elsewhere a no-op.
+void log_file_open(const char* path, const char* previous);
 #define TRACE(...) do { if (g_trace_hle) log_msg(__VA_ARGS__); } while (0)
 
 // ---- configuration ----

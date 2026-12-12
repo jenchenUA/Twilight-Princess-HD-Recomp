@@ -55,6 +55,12 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- the problem report for the share sheet (LogShare): read-only, by the share's one-time permission -->
+        <provider android:name=".ShareProvider"
+            android:authorities="org.tphdrecomp.tphd.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service android:name=".SetupService"
             android:process=":setup"
             android:foregroundServiceType="dataSync"

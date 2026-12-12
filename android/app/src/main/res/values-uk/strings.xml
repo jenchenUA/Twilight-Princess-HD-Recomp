@@ -84,4 +84,9 @@
     <string name="save_not_a_save">У цьому zip немає збереження Twilight Princess HD (user/ZTP00.dat)</string>
     <string name="save_imported">Збереження імпортовано (попереднє — у %1$s)</string>
     <string name="save_import_failed">Не вдалося імпортувати збереження: %1$s</string>
+    <string name="share_log">Поділитися логом</string>
+    <string name="share_log_subject">Звіт про проблему Twilight Princess HD Recomp</string>
+    <string name="share_log_failed">Не вдалося зробити звіт: %1$s</string>
+    <string name="crash_title">Гра зупинилася</string>
+    <string name="crash_note">Минулого разу гра несподівано завершилась (%1$s: %2$s). Звіт із логами гри та даними про пристрій, без збережень і файлів гри, допоможе знайти причину. Куди його надіслати, обираєте ви.</string>
 </resources>

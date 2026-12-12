@@ -262,6 +262,7 @@ int main(int argc, char** argv) {
     // settings and shader caches in config/. Relative paths (captures/) resolve there too.
     if (const char* dir = SDL_GetAndroidExternalStoragePath()) {
         if (chdir(dir) != 0) fprintf(stderr, "cannot enter %s\n", dir);
+        log_file_open("logs/game.log", "logs/game-previous.log");
         setenv("XDG_CONFIG_HOME", (std::string(dir) + "/config").c_str(), 1);
         // draw batching (the default everywhere since; kept explicit) and the CPU paths
         // (default_vulkan_cpu_paths) are on; env.txt can turn any off
