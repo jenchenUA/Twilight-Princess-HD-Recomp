@@ -351,6 +351,12 @@ TP HD (USA), with profiles. Content mods replace files of the game's `content/` 
 (such as `res/Msgus/bmgres.arc`). Twilight Princess HD has no built-in mods yet, and no package has
 been tried with it.
 
+**Cemu patches and cheats.** The code and data patches of Cemu graphic packs (`patches.txt`: the
+Mods and cheat packs, the resolution pack's aspect fix) are built into the game when its code is
+translated: pick the packs and presets with `tools/cemu_patches/cemu_patches.py`, then run
+`recomp.py` with `--cemu-patches`. Code patches cost nothing at run time; changing them means
+translating the code again. See [docs/cemu-patches.md](docs/cemu-patches.md).
+
 **Testing aids.** `TPHD_WARP=<frame>:<stage>,<point>,<room>,<layer>` warps to any place of the
 developer map select, and more warps can follow, separated by `;` (`tools/warplist.py` lists the
 1,987 places; Ordon Village on day 1 is `F_SP103,1,0,6`). `TPHD_STATE_SAVE_AT=<frame>:<slot>` takes a save state at a frame. Scripted routes

@@ -1,0 +1,22 @@
+# Test pack for tools/cemu_patches (USA v81 Zelda.rpx). The instruction at 0x028D75B4 (lfs f11, 0x620C(r10),
+# in the camera's aspect code, run every frame) moves into a code cave and runs there; the cave then
+# branches back. The game behaves as before. The data in the cave exercises presets, imports and .align.
+[TPHDv81_trampoline]
+moduleMatches = 0x1A03E108
+
+.origin = codecave
+_scaleValue:
+.float $scale
+_importSlot:
+.int import.coreinit.OSReport
+_scaleHigh = _scaleValue@ha
+.align 4
+_tramp:
+lfs f11, 0x620C(r10)     ; the original instruction
+b _back
+
+_helper:
+blr
+
+_back = 0x028D75B8
+0x028D75B4 = b _tramp

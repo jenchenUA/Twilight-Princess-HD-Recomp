@@ -13,6 +13,8 @@ Output:
 """
 import bisect
 import collections
+import filecmp
+import shutil
 import json
 import os
 import re
@@ -44,8 +46,9 @@ DATA_IMPORT_STRIDE = 0x1000
 
 
 class Recompiler:
-    def __init__(self, path):
-        self.p = Program(path)
+    def __init__(self, path, cemu_patches=None):
+        self.cemu = cemu_patches
+        self.p = Program(path, cemu_patches)
         self.p.discover()
         self.entries = set(self.p.entries)
         self.imports = {}  # slot address -> (lib, name, kind)
@@ -74,12 +77,25 @@ class Recompiler:
                 elif line:
                     self.hooks.add(int(line, 16))
         self._fixpoint()
+        self._check_patches()
+
+    def _check_patches(self):
+        """A Cemu patch in a function the runtime replaces (hooks.txt) only takes effect where the hook
+        calls the original code; say so instead of letting it fail silently."""
+        if not self.p.patched:
+            return
+        hooked = sorted({self.func_of(a) for a in self.p.patched} & self.hooks)
+        for h in hooked:
+            print("warning: a Cemu patch changes f_%08X, which the runtime hooks (tools/recomp/hooks.txt): "
+                  "it applies only where hook_%08X calls f_%08X_orig" % (h, h, h))
+        for a in sorted(self.p.patched & self.sites):
+            print("warning: a Cemu patch changes the instruction at %08X, which has a site hook (@%08X)" % (a, a))
 
     def _imm_overrides(self):
         """Resolve the immediates of instructions referencing imported symbols."""
         self.imm_override = {}
         for sec, addr, typ, sym, add in self.p.rpx.relocs:
-            if not sym.import_lib or sec.name != ".text":
+            if not sym.import_lib or sec.name != ".text" or (addr & ~3) in self.p.patched:
                 continue
             s = (self.data_import_addr.get(sym.value, sym.value) + add) & 0xFFFFFFFF
             v = {R_PPC_ADDR16_HA: ((s + 0x8000) >> 16) & 0xFFFF,
@@ -206,6 +222,28 @@ class Recompiler:
         return "\n".join(out), len(body)
 
     def run(self, outdir, per_file):
+        """Writes into a scratch folder first and then only replaces the files whose contents changed,
+        so a rebuild after a small change (another Cemu patch preset, a hook) recompiles little."""
+        final = outdir
+        outdir = final.rstrip("/") + ".new"
+        shutil.rmtree(outdir, ignore_errors=True)
+        os.makedirs(outdir, exist_ok=True)
+        try:
+            self._run(outdir, per_file)
+            os.makedirs(final, exist_ok=True)
+            names = set(os.listdir(outdir))
+            for n in names:
+                src, dst = os.path.join(outdir, n), os.path.join(final, n)
+                if os.path.exists(dst) and filecmp.cmp(src, dst, shallow=False):
+                    continue
+                shutil.copyfile(src, dst)
+            for n in os.listdir(final):  # code files of an earlier run with more functions
+                if n not in names and n.startswith("code_") and n.endswith(".c"):
+                    os.remove(os.path.join(final, n))
+        finally:
+            shutil.rmtree(outdir, ignore_errors=True)
+
+    def _run(self, outdir, per_file):
         os.makedirs(outdir, exist_ok=True)
         self.unhandled = collections.Counter()
         self.used_imports = set()
@@ -256,6 +294,7 @@ class Recompiler:
                 f.write('    {0x%08Xu, 0x%08Xu, "%s", "%s", %d, %s},\n' % (s, addr, lib, name, kind == "f", fn))
             f.write("};\nconst unsigned g_recomp_import_count = %d;\n" % len(self.imports))
             f.write("const uint32_t g_recomp_entry_point = 0x%08Xu;\n" % self.p.entry)
+            f.write(cemu_patch_table(self.cemu))
         with open(os.path.join(outdir, "imports.c"), "w") as f:
             f.write('#include "funcs.h"\n\nvoid hle_unimplemented(Cpu* c, const char* lib, const char* name);\n\n')
             for s in func_slots:
@@ -275,8 +314,44 @@ class Recompiler:
         print(open(os.path.join(outdir, "report.txt")).read())
 
 
+def cemu_patch_table(cemu):
+    """C source of g_recomp_cemu_patches (recomp_table.h) for table.c."""
+    if not cemu:
+        return 'const CemuPatchTable g_recomp_cemu_patches = {0, 0, "", ""};\n'
+    out = ["\n/* Cemu graphic pack patches (tools/cemu_patches) */"]
+    for i, w in enumerate(cemu["writes"]):
+        b = bytes.fromhex(w["data"])
+        out.append("static const unsigned char cemu_patch_%d[] = {%s}; /* %s [%s], %s */" % (
+            i, ",".join("0x%02X" % x for x in b), c_comment(w["pack"]), c_comment(w["group"]), w["section"]))
+    if cemu["writes"]:
+        out.append("static const CemuPatchWrite cemu_patch_writes[] = {")
+        for i, w in enumerate(cemu["writes"]):
+            out.append("    {0x%08Xu, %du, cemu_patch_%d}," % (w["addr"], len(w["data"]) // 2, i))
+        out.append("};")
+    summary = "; ".join(cemu["applied"])
+    out.append('const CemuPatchTable g_recomp_cemu_patches = {%s, %du, %s, "%s"};\n' % (
+        "cemu_patch_writes" if cemu["writes"] else "0", len(cemu["writes"]), json.dumps(summary), cemu["code_hash"]))
+    return "\n".join(out)
+
+
+def c_comment(s):
+    return s.replace("*/", "* /")
+
+
 if __name__ == "__main__":
-    per = 30000
-    if "--insns-per-file" in sys.argv:
-        per = int(sys.argv[sys.argv.index("--insns-per-file") + 1])
-    Recompiler(sys.argv[1]).run(sys.argv[2], per)
+    import argparse
+    ap = argparse.ArgumentParser(description="Translates the game's PowerPC code to C.")
+    ap.add_argument("rpx")
+    ap.add_argument("outdir")
+    ap.add_argument("--insns-per-file", type=int, default=30000)
+    ap.add_argument("--cemu-patches", metavar="JSON",
+                    help="patches from tools/cemu_patches/cemu_patches.py resolve (code patches are translated, "
+                         "all patches are copied into guest memory at start)")
+    args = ap.parse_args()
+    cemu = None
+    if args.cemu_patches:
+        cemu = json.load(open(args.cemu_patches))
+        if cemu.get("format") != 1:
+            sys.exit("%s: unknown format; resolve the packs again" % args.cemu_patches)
+        print("Cemu patches: %s" % ("; ".join(cemu["applied"]) or "none apply"))
+    Recompiler(args.rpx, cemu).run(args.outdir, args.insns_per_file)

@@ -1,0 +1,17 @@
+[Definition]
+titleIds = 000500001019E500
+name = Trampoline test
+path = "Tests/Trampoline"
+description = Test pack for tools/cemu_patches: a code cave that re-runs one instruction and branches back.|Changes nothing in the game.
+version = 6
+
+[Default]
+$scale = 1.5
+
+[Preset]
+name = Normal
+$scale = 1.5
+
+[Preset]
+name = Double
+$scale = 3.0

@@ -21,12 +21,35 @@ def sext(v, bits):
 
 
 class Program:
-    def __init__(self, path):
+    def __init__(self, path, cemu_patches=None):
+        """cemu_patches: the JSON written by tools/cemu_patches/cemu_patches.py resolve. Its writes into
+        .text and its code caves (placed right after .text) are applied before analysis, so patched
+        code is translated like the game's own code."""
         self.rpx = r = Rpx(path)
         self.text = r.by_name[".text"]
         self.text_lo = self.text.addr
         self.text_hi = self.text.addr + self.text.size
-        self.words = struct.unpack(">%dI" % (self.text.size // 4), self.text.data)
+        self.patched = set()        # addresses of instruction words a Cemu patch changed
+        self.patch_entries = set()  # code cave labels that start code
+        data = self.text.data
+        if cemu_patches:
+            data = bytearray(data)
+            end = max([c["base"] + c["size"] for c in cemu_patches["caves"]] + [self.text_hi])
+            end = (end + 3) & ~3
+            data += bytes(end - self.text_hi)
+            for w in cemu_patches["writes"]:
+                a, b = w["addr"], bytes.fromhex(w["data"])
+                if not (self.text_lo <= a < end):
+                    continue  # data patches: applied at run time only (cemu_patches.c)
+                if a + len(b) > end:
+                    raise ValueError("Cemu patch at %08X runs past the code" % a)
+                data[a - self.text_lo:a - self.text_lo + len(b)] = b
+                for x in range(a & ~3, a + len(b), 4):
+                    self.patched.add(x)
+            self.text_hi = end
+            self.patch_entries = set(cemu_patches.get("entries", []))
+            data = bytes(data)
+        self.words = struct.unpack(">%dI" % (len(data) // 4), data)
         d = open(path, "rb").read()
         self.entry, = struct.unpack_from(">I", d, 0x18)
 
@@ -51,6 +74,11 @@ class Program:
             tgt = (sym.value + add) & 0xFFFFFFFF
             if self.text_lo <= tgt < self.text_hi and typ in (R_PPC_ADDR32, R_PPC_ADDR16_LO):
                 self.code_refs.setdefault(tgt, []).append((addr, sec.name, typ))
+        # a patched instruction is no longer the one its relocation was made for
+        for a in self.patched:
+            self.import_calls.pop(a, None)
+            self.import_data.pop(a, None)
+            self.undef_calls.discard(a)
 
     def word(self, addr):
         return self.words[(addr - self.text_lo) >> 2]
@@ -75,6 +103,7 @@ class Program:
                 if self.in_text(t):
                     self.call_targets.add(t)
         entries |= self.call_targets
+        entries |= self.patch_entries
         # address-taken code (vtables, pointer-to-member constants, function
         # pointers, constructor tables). Analysis of cking.rpx showed no switch
         # jump tables in data, so every referenced code address is a function entry.

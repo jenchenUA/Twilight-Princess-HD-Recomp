@@ -359,6 +359,17 @@ int main(int argc, char** argv) {
     std::string rpx = config::game_dir + "/code/Zelda.rpx";
     if (!load_rpx(rpx, m)) fatal("cannot load %s", rpx.c_str());
     if (m.entry != g_recomp_entry_point) fatal("%s does not match the recompiled code", rpx.c_str());
+    // Cemu graphic pack patches (tools/cemu_patches): the code patches are already in the translated
+    // code; copying every patched byte into guest memory as well applies the data patches (.float,
+    // .int, preset values) and code caves holding data, and keeps guest memory what the code expects
+    if (g_recomp_cemu_patches.count) {
+        for (unsigned i = 0; i < g_recomp_cemu_patches.count; i++) {
+            const CemuPatchWrite& w = g_recomp_cemu_patches.writes[i];
+            memcpy(mem::ptr(w.addr), w.data, w.size);
+        }
+        LOG("[cemu] %u patch writes applied (code %s): %s", g_recomp_cemu_patches.count,
+            g_recomp_cemu_patches.code_hash, g_recomp_cemu_patches.summary);
+    }
     LOG("[boot] loaded %s: entry %08X sda %08X sda2 %08X data end %08X", rpx.c_str(), m.entry, m.sda_base, m.sda2_base,
         m.data_end);
 
