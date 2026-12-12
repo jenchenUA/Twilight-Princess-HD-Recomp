@@ -5,7 +5,7 @@
 # checks the APK for anything from the game before it is kept. CI never has the game.
 #
 # Every push and pull request: the APK as a build artifact (14 days). A tag v* (e.g. v0.2.0): a GitHub release
-# with the APK and its SHA-256.
+# with the APK, its SHA-256 and recompa.json (the Recompa catalog's manifest, checked against its schema).
 #
 # Signing: with the secrets TPHD_KEYSTORE_BASE64 (a keystore, base64), TPHD_KEYSTORE_PASSWORD, TPHD_KEY_ALIAS and
 # optionally TPHD_KEY_PASSWORD, the APK is signed with that key, so each new one installs over the last. Without
@@ -97,6 +97,12 @@ jobs:
 
       - name: Check the APK has nothing from the game
         run: python3 tools/release/guard.py dist/*.apk
+
+      # The Recompa catalog (recompa.app) reads recompa.json from the latest release, next to the APK
+      - name: Recompa manifest
+        run: |
+          pipx run check-jsonschema --schemafile https://recompa.app/schema/recompa.json recompa.json
+          cp recompa.json dist/
 
       - uses: actions/upload-artifact@v4
         with:

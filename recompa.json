@@ -1,0 +1,35 @@
+{
+  "$schema": "https://recompa.app/schema/recompa.json",
+  "format": 1,
+  "name": "Twilight Princess HD Recomp",
+  "game": "The Legend of Zelda: Twilight Princess HD",
+  "sort_name": "Zelda Twilight Princess HD",
+  "original_platform": "wiiu",
+  "type": "recomp",
+  "upstream": "https://github.com/0r1as/Twilight-Princess-HD-Recomp",
+  "license": "MPL-2.0",
+  "description": "Static recompilation of Twilight Princess HD for Wii U; the app builds the game on your device from your own USA copy. On dual-screen handhelds such as the AYN Thor the lower screen is the GamePad.",
+  "genres": [
+    "action",
+    "adventure"
+  ],
+  "dual_screen": true,
+  "asset_pattern": "(?i)-android-arm64\\.apk$",
+  "assets": [
+    {
+      "id": "dump",
+      "label": "Twilight Princess HD for Wii U (USA), as a Cemu archive (.wua)",
+      "accepted": [
+        {
+          "sha1": "d1ca3c5b62eacdebf07b225225cc15173f152e28",
+          "label": "USA, update v81 included",
+          "format": "wua"
+        }
+      ],
+      "delivery": {
+        "mode": "in_app_picker"
+      },
+      "instructions_md": "Open the app and tap **Choose dump file**, then pick this file. The app then builds the game on the device (a few minutes, once); **Play** turns on when it is done."
+    }
+  ]
+}
