@@ -4,7 +4,8 @@
 //   off         the GamePad lies still: no gyro aiming (the port's behaviour before gyro support)
 //   controller  the motion sensors of a host controller: DualSense, DualShock 4, Switch Pro, Joy-Con,
 //               Steam Deck / Steam Controller and others (SDL3 sensors; GameController.framework on the
-//               macOS AppKit host)
+//               macOS AppKit host); on Android also the handheld's own gyro
+//               while no controller with one is connected
 //   cemuhook    a Cemuhook (DSU) server over UDP, default 127.0.0.1:26760 (dsu.h): DS4Windows,
 //               BetterJoy, SteamDeckGyroDSU, phone apps
 //   mouse       mouse movement turns the GamePad while the game aims (bow, telescope, ...): for Steam
@@ -74,6 +75,8 @@ bool env_override();
 // a controller's sensor sample (SDL frame: gyro rad/s, accel m/s^2); `device` tells controllers apart,
 // `timestamp_ns` is the sensor's time (0: the time it arrived)
 void controller_sample(uint64_t device, uint64_t timestamp_ns, const float gyro[3], const float accel[3]);
+// the `device` of the handheld's own gyro (Android: AYN Thor, Odin 3, phones), part of the controller source
+constexpr uint64_t kBuiltInDevice = 0x4255494C54494E00ull;
 void controller_gone(uint64_t device);
 bool wants_controller_sensors();  // the hosts enable the sensors only for the controller source
 void set_gyro_controllers(int n); // hosts: connected controllers that have a gyro and an accelerometer

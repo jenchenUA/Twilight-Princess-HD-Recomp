@@ -58,6 +58,7 @@ float g_stick_x = 0, g_stick_y = 0;  // the right stick, for the log
 
 double secs(Clock::duration d) { return std::chrono::duration<double>(d).count(); }
 std::string device_name(uint64_t id) {
+    if (id == kBuiltInDevice) return "the device's own gyro";
     return id == kDsuDevice ? "the Cemuhook server" : "controller " + std::to_string((unsigned long long)id);
 }
 
@@ -169,7 +170,12 @@ const char* source_id(int s) {
     return s >= 0 && s < kSourceCount ? ids[s] : "off";
 }
 const char* source_label(int s) {
+#ifdef __ANDROID__
+    // the controller source also moves with the handheld itself (input_sdl.cpp)
+    static const char* labels[] = {"Off", "Device or controller gyro", "Cemuhook (DSU)", "Mouse"};
+#else
     static const char* labels[] = {"Off", "Controller gyro", "Cemuhook (DSU)", "Mouse (Steam Input gyro to mouse)"};
+#endif
     return s >= 0 && s < kSourceCount ? labels[s] : "Off";
 }
 int source_from_id(const std::string& id) {

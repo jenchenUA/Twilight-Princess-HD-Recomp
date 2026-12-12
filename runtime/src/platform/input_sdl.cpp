@@ -14,6 +14,9 @@
 #include "../overlay/hostui.h"
 #include "../overlay/overlay.h"
 #include <algorithm>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -268,10 +271,84 @@ static void set_sensors_locked(SDL_Gamepad* pad,bool on){
  if(on&&!(g&&a))LOG("[gyro] %s: turning its motion sensors on failed: %s",SDL_GetGamepadName(pad),SDL_GetError());
  if(on)g_sensor_seen[SDL_GetGamepadID(pad)]=SDL_GetTicks();
 }
+#ifdef __ANDROID__
+// The handheld's own gyro and accelerometer (AYN Thor, Odin 3, phones): used by the controller source while no
+// controller with motion sensors is connected. Android reports them in the device's natural frame (portrait on
+// the Thor and the Odin: x along the short side, y along the long one, z out of the screen) and SDL passes them
+// on as they come. They are turned by the screen's rotation into the screen's frame, then into the SDL
+// controller frame (x right, y up out of the face, z towards the player) the way a Wii U GamePad is: the
+// screen is the face, its bottom edge is towards the player. Lying on a table screen up, the device reads like
+// a controller resting flat.
+static SDL_Sensor* g_dev_gyro=nullptr;
+static SDL_Sensor* g_dev_accel=nullptr;
+static std::array<float,3> g_dev_acc{};
+static bool g_dev_acc_ok=false;
+static int g_dev_rotation=0;           // degrees, Display.getRotation() of the game's screen
+static uint64_t g_dev_rotation_at=0;   // SDL_GetTicks() of the last look
+static int screen_rotation(){
+ auto* env=(JNIEnv*)SDL_GetAndroidJNIEnv();auto act=(jobject)SDL_GetAndroidActivity();
+ if(!env||!act)return 0;
+ jclass cls=env->GetObjectClass(act);
+ jmethodID m=env->GetStaticMethodID(cls,"getCurrentRotation","()I");  // SDLActivity's
+ int r=0;
+ if(m)r=env->CallStaticIntMethod(cls,m);
+ if(env->ExceptionCheck()){env->ExceptionClear();r=0;}
+ env->DeleteLocalRef(cls);env->DeleteLocalRef(act);
+ return r;
+}
+static void device_to_controller(const float* in,float out[3]){
+ float x=in[0],y=in[1];
+ switch(g_dev_rotation){case 90:x=-in[1];y=in[0];break;case 180:x=-in[0];y=-in[1];break;case 270:x=in[1];y=-in[0];break;default:break;}
+ out[0]=x;out[1]=in[2];out[2]=-y;
+}
+static void close_device_sensors(){
+ if(g_dev_gyro){SDL_CloseSensor(g_dev_gyro);g_dev_gyro=nullptr;}
+ if(g_dev_accel){SDL_CloseSensor(g_dev_accel);g_dev_accel=nullptr;}
+ g_dev_acc_ok=false;
+ motion::controller_gone(motion::kBuiltInDevice);
+}
+// on: opens them (once), off: closes them; returns whether they run
+static bool device_sensors(bool on){
+ if(!on){if(g_dev_gyro||g_dev_accel){close_device_sensors();LOG("[gyro] the device's own gyro off");}return false;}
+ if(g_dev_gyro&&g_dev_accel){
+  const uint64_t now=SDL_GetTicks();
+  if(now-g_dev_rotation_at>=500){g_dev_rotation_at=now;const int r=screen_rotation();if(r!=g_dev_rotation){g_dev_rotation=r;LOG("[gyro] screen rotation %d degrees",r);}}
+  return true;
+ }
+ static bool tried=false,failed=false;
+ if(failed)return false;
+ if(!tried){tried=true;if(!SDL_InitSubSystem(SDL_INIT_SENSOR)){failed=true;LOG("[gyro] SDL sensor initialization: %s",SDL_GetError());return false;}}
+ int count=0;SDL_SensorID* ids=SDL_GetSensors(&count);
+ SDL_SensorID gyro=0,accel=0;
+ for(int i=0;i<count;i++){
+  const SDL_SensorType t=SDL_GetSensorTypeForID(ids[i]);
+  if(t==SDL_SENSOR_GYRO&&!gyro)gyro=ids[i];
+  if(t==SDL_SENSOR_ACCEL&&!accel)accel=ids[i];
+ }
+ SDL_free(ids);
+ if(!gyro||!accel){failed=true;LOG("[gyro] this device has no gyro and accelerometer of its own");return false;}
+ g_dev_gyro=SDL_OpenSensor(gyro);g_dev_accel=SDL_OpenSensor(accel);
+ if(!g_dev_gyro||!g_dev_accel){LOG("[gyro] opening the device's own sensors failed: %s",SDL_GetError());close_device_sensors();failed=true;return false;}
+ g_dev_rotation=screen_rotation();g_dev_rotation_at=SDL_GetTicks();
+ LOG("[gyro] the device's own gyro on: %s, %s (screen rotation %d degrees)",SDL_GetSensorName(g_dev_gyro),SDL_GetSensorName(g_dev_accel),g_dev_rotation);
+ return true;
+}
+static void device_sensor_event(const SDL_SensorEvent& e){
+ float v[3];
+ if(g_dev_accel&&e.which==SDL_GetSensorID(g_dev_accel)){device_to_controller(e.data,v);g_dev_acc={v[0],v[1],v[2]};g_dev_acc_ok=true;return;}
+ if(!g_dev_gyro||e.which!=SDL_GetSensorID(g_dev_gyro)||!g_dev_acc_ok)return;
+ device_to_controller(e.data,v);
+ motion::controller_sample(motion::kBuiltInDevice,e.sensor_timestamp,v,g_dev_acc.data());
+}
+#endif
 static void update_sensors(){
  const bool want=motion::wants_controller_sensors();
  std::lock_guard lk(g_pads_mu);
  int n=0;for(auto [id,pad]:g_controllers)if(SDL_GamepadConnected(pad)&&has_motion(pad))n++;
+#ifdef __ANDROID__
+ // a controller with a gyro is what the player holds; otherwise the handheld itself
+ if(device_sensors(want&&n==0&&!getenv("TPHD_NO_HOST_INPUT")&&!getenv("TPHD_NO_DEVICE_GYRO")))n++;
+#endif
  motion::set_gyro_controllers(n);
  static bool focused=true;
  const bool focus=SDL_GetKeyboardFocus()!=nullptr;
@@ -397,6 +474,9 @@ void handle_event(const SDL_Event& event){
  else if(mods::handle_mouse_event(event))return;
  if(event.type==SDL_EVENT_GAMEPAD_ADDED&&!getenv("TPHD_NO_CONTROLLERS"))open_controller(event.gdevice.which);
  if(event.type==SDL_EVENT_GAMEPAD_REMOVED){std::lock_guard lk(g_pads_mu);auto i=g_controllers.find(event.gdevice.which);if(i!=g_controllers.end()){SDL_CloseGamepad(i->second);g_controllers.erase(i);}g_rumble_controllers.erase(event.gdevice.which);g_rumble_sent.erase(event.gdevice.which);g_accel.erase(event.gdevice.which);g_sensor_seen.erase(event.gdevice.which);g_sensor_kick.erase(event.gdevice.which);motion::controller_gone(event.gdevice.which);}
+#ifdef __ANDROID__
+ if(event.type==SDL_EVENT_SENSOR_UPDATE){if(!overlay::blocks_input())device_sensor_event(event.sensor);return;}
+#endif
  if(event.type==SDL_EVENT_GAMEPAD_SENSOR_UPDATE){g_sensor_seen[event.gsensor.which]=SDL_GetTicks();if(!getenv("TPHD_NO_HOST_INPUT")&&!overlay::blocks_input())sensor_event(event.gsensor);return;}
  if(event.type==SDL_EVENT_WINDOW_FOCUS_LOST)release_keys();
  if(getenv("TPHD_NO_HOST_INPUT")&&!test_event(event))return;
