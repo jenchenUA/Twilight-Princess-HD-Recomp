@@ -16,12 +16,6 @@ issues for what works and what is open.
 
 Credits for the original project and everything this builds on: [CREDITS.md](CREDITS.md).
 
-| | |
-|---|---|
-| ![Link in a water cave at night](docs/images/water-cave.png) | ![Link raising his sword](docs/images/sword-raised.png) |
-
-*Screenshots from the game running in this port; the game and its artwork belong to Nintendo.*
-
 ## You need your own copy
 
 This repository contains no game code, no game assets and no keys. You need your own, legally
@@ -180,7 +174,7 @@ settings are kept in `~/.local/share/tphd` and `~/.config/tphd`, or, after `--ap
 `.home` folder next to the AppImage. Without FUSE, start it with `--appimage-extract-and-run`.
 
 **Add to Steam (Linux and Windows):** after the first install the setup asks whether to add the game to Steam
-as a non-Steam game ("The Legend of Zelda: Twilight Princess HD"), with a cover, wide cover, background, logo and icon (the pictures in `assets/steam`, which
+as a non-Steam game ("The Legend of Zelda: Twilight Princess HD"), with a cover, wide cover, background, logo and icon (the project's own pictures in `assets/steam`, no game art, which
 releases carry in `steam/`). The **Add to Steam** button in the setup does it later; `setup.py --add-to-steam`
 does it from a terminal. Steam rewrites its shortcuts when it quits, so it has to be closed: the setup offers to
 close it and starts it again afterwards. The entry starts the AppImage (or the built game on Windows); an entry
