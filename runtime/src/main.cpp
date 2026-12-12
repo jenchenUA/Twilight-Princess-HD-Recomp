@@ -38,7 +38,7 @@
 #ifdef __ANDROID__
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>  // main() becomes SDL_main, called by SDLActivity
-namespace interp { void set_mode(int); }
+namespace interp { void set_mode(int); void set_fps(int); }
 #endif
 
 #ifdef TPHD_HAS_VULKAN
@@ -281,6 +281,12 @@ int main(int argc, char** argv) {
                 LOG("[boot] env.txt: %s=%s", line, eq + 1);
             }
             fclose(f);
+            // interp.cpp read these when the library loaded, before env.txt: apply them again
+            if (const char* v = getenv("TPHD_INTERP_FPS")) {
+                interp::set_fps(atoi(v));
+                if (!getenv("TPHD_INTERP")) interp::set_mode(1);
+            }
+            if (const char* v = getenv("TPHD_INTERP")) interp::set_mode(atoi(v) == 1 ? 1 : 0);
         }
     }
 #endif

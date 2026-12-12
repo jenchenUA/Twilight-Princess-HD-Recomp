@@ -17,6 +17,7 @@
 #include "../runtime.h"
 
 #ifdef __ANDROID__
+#include <android/native_window.h>
 #include <jni.h>
 #endif
 
@@ -57,9 +58,38 @@ void request(float hz) {
 #endif
 }  // namespace
 
+#ifdef __ANDROID__
+// The TV surface's own frame rate (Android 12+): the activity's preferred display mode alone was not enough
+// on the AYN Thor, whose display stayed at 60 Hz with 120 fps chosen. As the Wind Waker HD recomp does
+// (platform/display_rate.cpp, MPL-2.0): game content at exactly this rate (FIXED_SOURCE), switching modes even
+// when the switch is not seamless (CHANGE_FRAME_RATE_ALWAYS); 0 hands the choice back to the system. Sent when
+// the rate or the surface changes, and again (at most twice) when the display stays lower for 3 s.
+static void request_surface(SDL_Window* tv, int hz, int actualHz) {
+    auto* window = tv ? static_cast<ANativeWindow*>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(tv), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr)) : nullptr;
+    static ANativeWindow* sentWindow = nullptr;
+    static int sentHz = -1, resends = 0;
+    static uint64_t sentAt = 0;
+    if (!window) { sentWindow = nullptr; return; }
+    const uint64_t now = SDL_GetTicks();
+    bool again = false;
+    if (window == sentWindow && hz == sentHz) {
+        if (hz <= 60 || actualHz <= 0 || actualHz >= hz - 1 || resends >= 2 || now - sentAt < 3000) return;
+        again = true;
+        ++resends;
+    } else resends = 0;
+    sentWindow = window;
+    sentHz = hz;
+    sentAt = now;
+    const int result = ANativeWindow_setFrameRateWithChangeStrategy(window, float(hz),
+        ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, ANATIVEWINDOW_CHANGE_FRAME_RATE_ALWAYS);
+    if (result != 0) LOG("[display] surface frame-rate request %d Hz failed (%d)", hz, result);
+    else if (hz) LOG("[display] surface frame rate %d Hz requested%s", hz, again ? " again (the display stayed at a lower rate)" : "");
+}
+#endif
+
 void poll(SDL_Window* tv) {
 #ifdef __ANDROID__
-    (void)tv;
     // the rate interpolation wants: the chosen 120/240 fps, capped to what the display offers
     static int requested = -1, maxHz = 0;
     if (!maxHz) maxHz = (int)std::lround(call_float("maxRefreshRate"));
@@ -69,7 +99,10 @@ void poll(SDL_Window* tv) {
         request((float)want);
         if (want) LOG("[display] %d fps frame interpolation: asking for a %d Hz display mode (the display offers up to %d Hz)", interp::fps(), want, maxHz);
     }
-    interp::set_display_hz((int)std::lround(call_float("displayRefreshRate")));
+    static int actualHz = 0;
+    request_surface(tv, want, actualHz);
+    actualHz = (int)std::lround(call_float("displayRefreshRate"));
+    interp::set_display_hz(actualHz);
 #else
     const SDL_DisplayID id = tv ? SDL_GetDisplayForWindow(tv) : SDL_GetPrimaryDisplay();
     const SDL_DisplayMode* m = id ? SDL_GetCurrentDisplayMode(id) : nullptr;

@@ -188,7 +188,7 @@ endif()
 find_package(Threads REQUIRED)
 target_link_libraries(tphd PRIVATE gamecode cemu_latte imgui ZLIB::ZLIB Threads::Threads)
 if(ANDROID)
-  target_link_libraries(tphd PRIVATE log android)
+  target_link_libraries(tphd PRIVATE log android nativewindow)
   # a Vulkan driver of the player's choice (Mesa Turnip, ...): libadrenotools (BSD-2-Clause, with its pinned
   # linkernsbypass submodule; the commit the Wind Waker HD recomp uses), arm64 only. Its hook libraries go into the
   # APK's library folder (android/build_native.sh), from where it loads them.
