@@ -1,0 +1,38 @@
+// The native libraries are built by android/build_native.sh into app/libs/arm64-v8a. With NO_GAME=1 and
+// tools/android/package_ondevice.py the APK has no game code and builds the game on the device from the
+// player's dump (SetupActivity); otherwise libmain.so is the recompiled game: keep that APK to yourself.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = "org.tphdrecomp.tphd"
+    compileSdk 36
+    buildToolsVersion "35.0.0"  // pinned (the CI installs this one)
+    ndkVersion "30.0.16248370"  // android/build_native.sh's default (the native libraries come from there)
+    defaultConfig {
+        applicationId "org.tphdrecomp.tphd"
+        minSdk 33
+        targetSdk 36
+        versionCode 1
+        versionName "0.1"
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug  // personal sideloaded build
+        }
+    }
+    sourceSets.main.jniLibs.srcDirs = ['libs']
+    // the setup app's runtime package, compiler data and Python (tools/android/package_ondevice.py; git-ignored)
+    sourceSets.main.assets.srcDirs += ['ondevice-assets']
+    packaging {
+        jniLibs {
+            // installed as files: Android runs the setup's programs (compiler, Python, extractor) only from there
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libmain.so']  // stripped by build_native.sh already
+        }
+    }
+    lint { abortOnError = false }
+}

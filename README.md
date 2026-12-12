@@ -38,7 +38,9 @@ controller has been played with, as the GamePad and in Pro Controller mode (the 
 ## Requirements
 
 - A Mac with Apple Silicon, macOS 14 or newer (Metal), or a Linux x86-64 PC with a Vulkan 1.3 driver
-  (built from source: [Build on Linux](#build-on-linux)). There are no Windows or Android builds.
+  (built from source: [Build on Linux](#build-on-linux)), or an Android phone or handheld with Vulkan 1.3
+  ([docs/android.md](docs/android.md); tuned for the AYN Thor): a setup app that builds the game on the device
+  from the dump you choose, or an APK built on your computer.
 - On a Mac: Xcode or Apple's Command Line Tools (`xcode-select --install`), CMake 3.20 or newer.
 - Python 3; `tools/wudextract.py` also needs `pycryptodome` (`pip3 install pycryptodome`).
 - From your own console and disc: a disc image (`.wux` or `.wud`), its disc key (16 bytes, in a

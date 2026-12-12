@@ -1,5 +1,6 @@
 // SDL3 keyboard/gamepad input. Stable key IDs preserve existing controls.json mappings.
 #include "input_sdl.h"
+#include "android_controller.h"
 #include "keycodes.h"
 #include "mouse_sdl.h"
 #include "../input.h"
@@ -305,8 +306,20 @@ static void sensor_event(const SDL_GamepadSensorEvent& e){
 static void open_controller(SDL_JoystickID id){
  std::lock_guard lk(g_pads_mu);
  if(g_controllers.contains(id))return;
+#ifdef __ANDROID__
+ // AYN Thor's built-in controller prints A/B/X/Y in Nintendo positions (android_controller.h)
+ if(android_controller::odin(SDL_GetGamepadVendorForID(id),SDL_GetGamepadProductForID(id))) {
+  if(char* original=SDL_GetGamepadMappingForID(id)) {
+   const auto corrected=android_controller::mapping(SDL_GetGamepadVendorForID(id),SDL_GetGamepadProductForID(id),original);
+   if(SDL_AddGamepadMapping(corrected.c_str())>=0)LOG("[input] AYN controller 2020:0111: Nintendo face button positions");
+   else LOG("[input] AYN controller mapping not applied: %s",SDL_GetError());
+   SDL_free(original);
+  }
+ }
+#endif
  if(auto* pad=SDL_OpenGamepad(id)){g_controllers[id]=pad;
   LOG("[input] controller: %s (%04x:%04x)",SDL_GetGamepadName(pad)?SDL_GetGamepadName(pad):"?",SDL_GetGamepadVendor(pad),SDL_GetGamepadProduct(pad));
+  if(char* m=SDL_GetGamepadMapping(pad)){LOG("[input] mapping: %s",m);SDL_free(m);}
   // asking for a rumble of zero intensity also tells us whether the controller has a motor
   if(SDL_RumbleGamepad(pad,0,0,0))g_rumble_controllers.insert(id);
   if(g_sensors_on)set_sensors_locked(pad,true);}
@@ -468,6 +481,20 @@ void update(){
   put(kPadLT,std::max(0.f,SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)/32767.f));put(kPadRT,std::max(0.f,SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)/32767.f));
   auto stick=[&](SDL_GamepadAxis ax,SDL_GamepadAxis ay,int up,int down,int left,int right){float x=SDL_GetGamepadAxis(pad,ax)/32768.f,y=SDL_GetGamepadAxis(pad,ay)/32768.f;put(right,std::max(x,0.f));put(left,std::max(-x,0.f));put(up,std::max(-y,0.f));put(down,std::max(y,0.f));};
   stick(SDL_GAMEPAD_AXIS_LEFTX,SDL_GAMEPAD_AXIS_LEFTY,kPadLSUp,kPadLSDown,kPadLSLeft,kPadLSRight);stick(SDL_GAMEPAD_AXIS_RIGHTX,SDL_GAMEPAD_AXIS_RIGHTY,kPadRSUp,kPadRSDown,kPadRSLeft,kPadRSRight);
+  // debug: TPHD_INPUT_TRACE=1 logs the sticks (the gamepad's axes and the joystick's raw ones) at most 5 times a second
+  static const bool trace=getenv("TPHD_INPUT_TRACE")!=nullptr;
+  if(trace){
+   static uint64_t last=0;const uint64_t now=SDL_GetTicks();
+   SDL_Joystick* j=SDL_GetGamepadJoystick(pad);
+   int raw[6]={};for(int a=0;a<6&&j&&a<SDL_GetNumJoystickAxes(j);a++)raw[a]=SDL_GetJoystickAxis(j,a);
+   const int lx=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTX),ly=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTY);
+   const int rx=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHTX),ry=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHTY);
+   bool moving=std::abs(lx)+std::abs(ly)+std::abs(rx)+std::abs(ry)>3000;
+   for(int a=0;a<4;a++)moving|=std::abs(raw[a])>3000;  // the sticks (4, 5: triggers rest at -32768)
+   if(moving&&now-last>=200){last=now;
+    LOG("[input] sticks L %d,%d R %d,%d | joystick %d axes: %d %d %d %d %d %d",lx,ly,rx,ry,j?SDL_GetNumJoystickAxes(j):-1,
+        raw[0],raw[1],raw[2],raw[3],raw[4],raw[5]);}
+  }
  }
  auto state=input_map::controller_state(input_map::current(),v);std::lock_guard lk(g_mu);std::copy(std::begin(v),std::end(v),g_values);g_pad=state;
  if(!overlay::blocks_input()&&!getenv("TPHD_NO_HOST_INPUT"))motion::poll_recalibrate(v,g_keys);

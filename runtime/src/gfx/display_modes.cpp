@@ -69,6 +69,10 @@ double display_now() {
 bool drc_mode_offered(int m) {
     if (m < 0 || m >= kDrcModeCount) return false;
     if (m == kDrcWindow) return g_has_drc_window;
+#ifdef __ANDROID__
+    // a second display (AYN Thor): the TV picture above, the GamePad's below, as on a Wii U; one mode only
+    if (g_has_drc_window) return false;
+#endif
     return true;
 }
 
@@ -228,7 +232,8 @@ bool view_button_enabled() {
         return e && atoi(e) != 0;
 #endif
     }();
-    return on;
+    // with a second display there is only one view, so nothing to switch
+    return on && !g_has_drc_window;
 }
 // a square of 9% of the window's shorter side in the top left corner (rhemfur's Android layout)
 static Box view_button(float dw, float dh) {

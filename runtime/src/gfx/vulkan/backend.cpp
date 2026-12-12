@@ -20,6 +20,16 @@
 #include "platform/mouse_sdl.h"
 #include <SDL3/SDL_vulkan.h>
 #include "dynres.h"
+#ifdef __ANDROID__
+#include <android/native_window_jni.h>
+#include <jni.h>
+#include <vulkan/vulkan_android.h>
+#include <dlfcn.h>
+#if TPHD_ADRENOTOOLS
+#include <adrenotools/driver.h>
+#endif
+#include <mutex>
+#endif
 #endif
 #include "platform/display_rate.h"
 #include "platform/host.h"
@@ -55,6 +65,7 @@ namespace gx2 { uint64_t flips_presented(); void checkpoint_vulkan_caches(); }
 #include "../../interp.h"
 
 namespace gfxvk {
+static bool create_window_surface(SDL_Window *window, VkSurfaceKHR *surface);  // below: Android uses the instance's own entry point
 Renderer R;
 namespace {
 bool perf_enabled() {
@@ -919,7 +930,9 @@ static void make_swapchain(Screen &s) {
   // changes then and the swapchain is made again for the new size.)
   {
     int pw = 0, ph = 0;
-    if (s.window && SDL_GetWindowSizeInPixels(s.window, &pw, &ph) && pw > 0 && ph > 0)
+    if (s.native)  // the second display's view: the size its surface was made at (GamePadDisplay.java)
+      extent = {uint32_t(std::max(s.width.load(), 1)), uint32_t(std::max(s.height.load(), 1))};
+    else if (s.window && SDL_GetWindowSizeInPixels(s.window, &pw, &ph) && pw > 0 && ph > 0)
       extent = {uint32_t(pw), uint32_t(ph)};
     else if (caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR |
                                       VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR))
@@ -1032,7 +1045,7 @@ static void recreate_surface(Screen &s) {
   if (s.surface)
     vkDestroySurfaceKHR(R.instance, s.surface, nullptr);
   s.surface = VK_NULL_HANDLE;
-  if (!SDL_Vulkan_CreateSurface(s.window, R.instance, nullptr, &s.surface)) {
+  if (!create_window_surface(s.window, &s.surface)) {
     LOG("[vulkan] surface recreation: %s (retrying)", SDL_GetError());
     s.surface = VK_NULL_HANDLE;
     surfaceRecreate = true;
@@ -1083,6 +1096,9 @@ static VkSemaphore new_semaphore() {
   vk_check(vkCreateSemaphore(R.device, &si, nullptr, &sem), "create presentation semaphore");
   return sem;
 }
+#ifdef __ANDROID__
+static void drop_second_screen(const char *why);
+#endif
 static void present(Screen &s) {
 #ifdef __ANDROID__
   if (&s == &R.tv && s.window) {
@@ -1094,9 +1110,9 @@ static void present(Screen &s) {
 #endif
   // Presentation changed (settings overlay): a new swapchain, as for a resize (also for a window that
   // is not shown right now, so the next frame it shows uses the new mode)
-  if (s.window && s.swapchain && s.presentWanted != effective_present_mode())
+  if ((s.window || s.native) && s.swapchain && s.presentWanted != effective_present_mode())
     make_swapchain(s);
-  if (!s.window || !s.visible || s.width <= 0 || s.height <= 0 || !s.scan ||
+  if ((!s.window && !s.native) || !s.visible || s.width <= 0 || s.height <= 0 || !s.scan ||
       !s.scan->image)
     return;
   VkFormatProperties sourceFormat;
@@ -1121,8 +1137,10 @@ static void present(Screen &s) {
     try {
       make_swapchain(s);
     } catch (const std::exception &e) {
-      if (&s != &R.tv)
-        throw;
+      if (&s != &R.tv) {  // the second display went away meanwhile: the GamePad picture goes back
+        drop_second_screen(e.what());
+        return;
+      }
       LOG("[vulkan] no swapchain (%s); waiting for a new surface", e.what());
       surfaceLost = true;  // the surface went away while the app is in the background
       return;
@@ -1263,11 +1281,59 @@ static void present(Screen &s) {
     vk_check(timed_call(timing.idle, [&] { return vkQueueWaitIdle(R.queue); }, rprof::kWaitGpu),
              "present completion");
 }
+// A window's Vulkan surface. Android: made with the instance's own vkCreateAndroidSurfaceKHR, so it also works
+// with a custom driver (custom_vulkan_driver below), whose instance SDL's loader does not know
+static bool create_window_surface(SDL_Window *window, VkSurfaceKHR *surface) {
+#ifdef __ANDROID__
+  auto native = static_cast<ANativeWindow *>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                                                    SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
+  auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(vkGetInstanceProcAddr(R.instance, "vkCreateAndroidSurfaceKHR"));
+  if (!native || !create)
+    return SDL_SetError("no Android window or vkCreateAndroidSurfaceKHR");
+  VkAndroidSurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+  ci.window = native;
+  return create(R.instance, &ci, nullptr, surface) == VK_SUCCESS || SDL_SetError("vkCreateAndroidSurfaceKHR failed");
+#else
+  return SDL_Vulkan_CreateSurface(window, R.instance, nullptr, surface);
+#endif
+}
+
+#ifdef __ANDROID__
+// A Vulkan driver of the player's choice (the setup screen's "Vulkan driver": Mesa Turnip and other Adreno driver
+// packages, as Cemu and the Wind Waker HD recomp load them): TPHD_VK_DRIVER names its library in the app's storage,
+// TPHD_VK_DRIVER_HOOKS the APK's library folder with libadrenotools' hooks. nullptr: the system driver.
+static PFN_vkGetInstanceProcAddr custom_vulkan_driver() {
+  const char *library = getenv("TPHD_VK_DRIVER"), *hooks = getenv("TPHD_VK_DRIVER_HOOKS");
+  if (!library || !*library)
+    return nullptr;
+#if TPHD_ADRENOTOOLS
+  std::string path(library), dir = path.substr(0, path.rfind('/') + 1), name = path.substr(path.rfind('/') + 1);
+  std::string hookDir = std::string(hooks ? hooks : "") + "/";
+  void *handle = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, hookDir.c_str(),
+                                            dir.c_str(), name.c_str(), nullptr, nullptr);
+  auto gipa = handle ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(handle, "vkGetInstanceProcAddr")) : nullptr;
+  if (gipa)
+    LOG("[vulkan] custom driver %s", name.c_str());
+  else
+    LOG("[vulkan] custom driver %s could not be loaded (%s): the system driver", name.c_str(), dlerror() ? dlerror() : "?");
+  return gipa;
+#else
+  LOG("[vulkan] custom drivers need libadrenotools (arm64): the system driver");
+  return nullptr;
+#endif
+}
+#endif
+
 void copy_to_scan(uint32_t cb, uint32_t target) {
   Surface *src = surface_from_color_buffer(cb);
   if (!src)
     return;
   Screen &s = target == 4 ? R.drc : R.tv;
+  // debug: TPHD_SCAN_TRACE=1 logs each copy to a scan buffer (target, size, format, source address)
+  static const bool trace = getenv("TPHD_SCAN_TRACE") && atoi(getenv("TPHD_SCAN_TRACE"));
+  if (trace)
+    LOG("[scan] copy to %s: %ux%u fmt %u from %08X", target == 4 ? "drc" : "tv", src->extent.width,
+        src->extent.height, unsigned(src->format), cb);
   if (!s.scan || s.scan->extent.width != src->extent.width ||
       s.scan->extent.height != src->extent.height ||
       s.scan->fmt.pixel != src->fmt.pixel) {
@@ -1334,7 +1400,150 @@ static void frame_dumps(uint64_t frame) {
     LOG("[gfx] capture of frame %llu written to %s", (unsigned long long)frame, dir);
   }
 }
+#ifdef __ANDROID__
+// ---------------------------------------------------------------- Android second display
+// A dual-screen handheld (AYN Thor) shows the GamePad picture on its second display, as the Wii U
+// GamePad. GamePadDisplay.java puts a Presentation with a SurfaceView there and hands its surface
+// over (publishSurface, UI thread); the render thread picks it up at the next swap and presents the
+// GamePad picture to it with a swapchain of its own (R.drc, "window" mode of display_modes.h). Touches
+// on it are the GamePad's touch screen.
+namespace {
+std::mutex secondMutex;
+ANativeWindow *secondPending = nullptr;  // retained; taken by the render thread
+bool secondChanged = false;
+int secondWidth = 0, secondHeight = 0;
+int64_t secondGeneration = 0;              // of the last publishSurface
+std::atomic<int64_t> secondActive{-1};     // generation the renderer presents to, -1: none
+std::atomic<int> secondPictureW{854}, secondPictureH{480}, secondViewW{0}, secondViewH{0};
+int modeBeforeSecond = -1;                 // the GamePad screen mode to return to without the display
+}  // namespace
+static void drop_second_screen(const char *why) {
+  Screen &s = R.drc;
+  const bool had = s.native != nullptr;
+  gfx::g_has_drc_window = false;
+  s.visible = false;
+  secondActive = -1;
+  input::set_touch(false, 0, 0);
+  if (s.swapchain || s.surface) {
+    vk_check(vkDeviceWaitIdle(R.device), "second display idle");
+    reset_present_screen(s);
+    if (s.swapchain)
+      vkDestroySwapchainKHR(R.device, s.swapchain, nullptr);
+    s.swapchain = VK_NULL_HANDLE;
+    if (s.surface)
+      vkDestroySurfaceKHR(R.instance, s.surface, nullptr);
+    s.surface = VK_NULL_HANDLE;
+  }
+  if (s.native)
+    ANativeWindow_release(static_cast<ANativeWindow *>(s.native));
+  s.native = nullptr;
+  if (had) {
+    if (gfx::g_mode == gfx::kDrcWindow)
+      gfx::display_set_mode(modeBeforeSecond >= 0 && modeBeforeSecond != gfx::kDrcWindow ? modeBeforeSecond
+                                                                                         : gfx::kDrcOff);
+    LOG("[display] second display: %s; GamePad picture back to %s", why, gfx::kModeNames[gfx::g_mode.load()]);
+  }
+}
+static void second_screen_service() {
+  ANativeWindow *next;
+  int width, height;
+  int64_t generation;
+  {
+    std::lock_guard<std::mutex> lock(secondMutex);
+    if (!secondChanged)
+      return;
+    secondChanged = false;
+    next = secondPending;
+    secondPending = nullptr;
+    width = secondWidth;
+    height = secondHeight;
+    generation = secondGeneration;
+  }
+  drop_second_screen(next ? "new surface" : "gone");
+  if (!next)
+    return;
+  static PFN_vkCreateAndroidSurfaceKHR create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
+      vkGetInstanceProcAddr(R.instance, "vkCreateAndroidSurfaceKHR"));
+  VkAndroidSurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+  ci.window = next;
+  VkSurfaceKHR surface = VK_NULL_HANDLE;
+  VkBool32 supported = VK_FALSE;
+  if (!create || create(R.instance, &ci, nullptr, &surface) != VK_SUCCESS) {
+    LOG("[display] second display: no Vulkan surface");
+    ANativeWindow_release(next);
+    return;
+  }
+  vkGetPhysicalDeviceSurfaceSupportKHR(R.physicalDevice, R.queueFamily, surface, &supported);
+  if (!supported) {
+    LOG("[display] second display: the graphics queue cannot present there");
+    vkDestroySurfaceKHR(R.instance, surface, nullptr);
+    ANativeWindow_release(next);
+    return;
+  }
+  Screen &s = R.drc;
+  s.native = next;
+  s.surface = surface;
+  s.width = width;
+  s.height = height;
+  s.resize = true;
+  s.visible = true;
+  gfx::g_has_drc_window = true;
+  secondActive = generation;
+  if (gfx::g_mode != gfx::kDrcWindow) {
+    modeBeforeSecond = gfx::g_mode;
+    gfx::display_set_mode(gfx::kDrcWindow);
+  }
+  LOG("[display] second display %dx%d: shows the GamePad picture", width, height);
+}
+extern "C" JNIEXPORT void JNICALL Java_org_tphdrecomp_tphd_GamePadDisplay_publishSurface(
+    JNIEnv *env, jclass, jobject surface, jint width, jint height, jlong generation) {
+  ANativeWindow *window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+  std::lock_guard<std::mutex> lock(secondMutex);
+  if (generation < secondGeneration) {  // an older Presentation's late callback
+    if (window)
+      ANativeWindow_release(window);
+    return;
+  }
+  if (secondPending)
+    ANativeWindow_release(secondPending);
+  secondPending = window;
+  secondGeneration = generation;
+  secondWidth = width;
+  secondHeight = height;
+  secondViewW = width;
+  secondViewH = height;
+  secondChanged = true;
+}
+// a finger on the second display (x, y: 0..1 of its view) -> the GamePad's touch screen, on the GamePad
+// picture as it is fitted there (display_layout); a drag that leaves the picture keeps its edge
+extern "C" JNIEXPORT jboolean JNICALL Java_org_tphdrecomp_tphd_GamePadDisplay_touch(
+    JNIEnv *, jclass, jfloat x, jfloat y, jboolean down, jboolean dragging, jlong generation) {
+  if (generation != secondActive.load())
+    return JNI_FALSE;
+  if (!down) {
+    input::set_touch(false, 0, 0);
+    return JNI_TRUE;
+  }
+  const float vw = float(secondViewW.load()), vh = float(secondViewH.load());
+  const gfx::Box b = gfx::display_layout(vw, vh, float(secondPictureW.load()), float(secondPictureH.load()));
+  if (b.w <= 0 || b.h <= 0)
+    return JNI_FALSE;
+  float tx = (x * vw - b.x) / b.w, ty = (y * vh - b.y) / b.h;
+  const bool inside = tx >= 0 && tx <= 1 && ty >= 0 && ty <= 1;
+  if (!inside && !dragging)
+    return JNI_FALSE;
+  input::set_touch(true, std::clamp(tx, 0.0f, 1.0f), std::clamp(ty, 0.0f, 1.0f));
+  return JNI_TRUE;
+}
+#endif
 void swap() {
+#ifdef __ANDROID__
+  second_screen_service();
+  if (R.drc.scan && R.drc.scan->image) {
+    secondPictureW = int(R.drc.scan->extent.width);
+    secondPictureH = int(R.drc.scan->extent.height);
+  }
+#endif
   service_captures();
   frame_dumps(R.frame + 1);
   // the layout of both pictures (GamePad window, picture-in-picture, automatic overlay, GamePad only)
@@ -1365,7 +1574,13 @@ void swap() {
     sampled[1] = sampled[0] && tvScan && record_signature(1, *tvScan, R.tv.srgb.load());
   }
   present(R.tv);
+#ifdef __ANDROID__
+  // a second display is the GamePad itself: its picture stays live even while the game hides the
+  // GamePad screen (Pro Controller)
+  if (plan.drc_window || (R.drc.native && R.drc.visible))
+#else
   if (plan.drc_window)
+#endif
     present(R.drc);
   // asynchronous presentation: queued like GX2Flush work, the ring's fences retire it (the automatic
   // overlay's signatures are read back right away, so those frames wait; present dumps and captures
@@ -2082,7 +2297,12 @@ void init() {
                                          "(vulkan-1.dll) "
 #endif
                                          "could not be loaded (") + SDL_GetError() + ").\n\n" + kUpdateDriver);
-  load_global_functions(reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr()));
+#ifdef __ANDROID__
+  if (auto custom = custom_vulkan_driver())
+    load_global_functions(custom);
+  else
+#endif
+    load_global_functions(reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr()));
 #ifdef __ANDROID__
   SDL_AddEventWatch(lifecycle_watch, nullptr);
   const SDL_WindowFlags windowFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN;
@@ -2131,11 +2351,9 @@ void init() {
       s->height = height;
     }
   init_device(std::vector<const char *>(se, se + n), [] {
-    if (!SDL_Vulkan_CreateSurface(R.tv.window, R.instance, nullptr,
-                                  &R.tv.surface))
+    if (!create_window_surface(R.tv.window, &R.tv.surface))
       throw std::runtime_error(SDL_GetError());
-    if (R.drc.window && !SDL_Vulkan_CreateSurface(R.drc.window, R.instance,
-                                                  nullptr, &R.drc.surface))
+    if (R.drc.window && !create_window_surface(R.drc.window, &R.drc.surface))
       throw std::runtime_error(SDL_GetError());
   });
   mods::mouse_init(R.tv.window);

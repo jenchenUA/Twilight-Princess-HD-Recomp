@@ -39,3 +39,6 @@ headstart.bin
 *.tsv
 # local coordination board
 /task.md
+
+# Cemu archives (game dumps)
+*.wua

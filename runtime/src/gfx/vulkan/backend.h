@@ -44,6 +44,7 @@ struct Screen {
 #else
  void* window=nullptr; // CAMetalLayer of the AppKit view (display.mm)
 #endif
+ void* native=nullptr; // Android: ANativeWindow of a second display (AYN Thor's lower screen), no SDL window
  VkSurfaceKHR surface=VK_NULL_HANDLE; VkSwapchainKHR swapchain=VK_NULL_HANDLE;
  VkFormat swapFormat=VK_FORMAT_UNDEFINED; VkExtent2D swapExtent{};
  std::vector<VkImage> images; std::vector<VkImageLayout> layouts;

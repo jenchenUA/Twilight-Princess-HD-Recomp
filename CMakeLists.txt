@@ -189,6 +189,24 @@ find_package(Threads REQUIRED)
 target_link_libraries(tphd PRIVATE gamecode cemu_latte imgui ZLIB::ZLIB Threads::Threads)
 if(ANDROID)
   target_link_libraries(tphd PRIVATE log android)
+  # a Vulkan driver of the player's choice (Mesa Turnip, ...): libadrenotools (BSD-2-Clause, with its pinned
+  # linkernsbypass submodule; the commit the Wind Waker HD recomp uses), arm64 only. Its hook libraries go into the
+  # APK's library folder (android/build_native.sh), from where it loads them.
+  if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+    include(FetchContent)
+    FetchContent_Declare(tphd_adrenotools
+      GIT_REPOSITORY https://github.com/bylaws/libadrenotools.git
+      GIT_TAG 8fae8ce254dfc1344527e05301e43f37dea2df80
+      GIT_SUBMODULES lib/linkernsbypass)
+    function(tphd_add_adrenotools)
+      set(BUILD_SHARED_LIBS OFF)
+      FetchContent_MakeAvailable(tphd_adrenotools)
+    endfunction()
+    tphd_add_adrenotools()
+    target_link_libraries(tphd PRIVATE adrenotools)
+    target_compile_definitions(tphd PRIVATE TPHD_ADRENOTOOLS=1)
+    add_dependencies(tphd main_hook hook_impl file_redirect_hook gsl_alloc_hook)
+  endif()
 endif()
 if(WIN32)
   target_compile_definitions(tphd PRIVATE _USE_MATH_DEFINES)

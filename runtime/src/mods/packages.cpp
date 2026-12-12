@@ -210,10 +210,15 @@ std::string platform_key(){
     return key+"-x86_64";
 #endif
 }
+static void import_pending();
 void initialize(){
-    std::lock_guard guard(mutex);if(ready)return;const char* override=std::getenv("TPHD_MOD_MANAGER_DIR");if(std::getenv("TPHD_NO_HOST_INPUT")&&!override)return;
+    {std::lock_guard guard(mutex);if(ready)return;const char* override=std::getenv("TPHD_MOD_MANAGER_DIR");if(std::getenv("TPHD_NO_HOST_INPUT")&&!override)return;
     root=override?fs::path(override):fs::path(host::config_dir())/"ModManager";ready=true;defaults();
     try{fs::create_directories(root);if(fs::exists(root/"profiles.json")){auto saved=json::parse(read_text(root/"profiles.json"));require(saved.get("format_version").type==Value::Number&&saved.get("format_version").number==1,"Unsupported profile format");require(saved.get("profiles").type==Value::Object&&!saved.get("profiles").object.empty(),"Invalid profiles");require(saved.get("active").type==Value::String&&saved.get("profiles").object.contains(saved.get("active").text),"Invalid active profile");database=std::move(saved);}scan();
+    }catch(const std::exception& e){last_problem=e.what();ready=false;records.clear();fprintf(stderr,"[mod-manager] %s\n",e.what());return;}}
+    import_pending();
+    std::lock_guard guard(mutex);if(!ready)return;
+    try{
         // Next-launch (restart_required) packages must be selected before the game starts.
         try { auto enabled=enabled_set();auto sequence=order(enabled);validate_conflicts(enabled);
             content::Files files;
@@ -238,6 +243,23 @@ void initialize(){
         } catch(const std::exception& e) {last_problem=e.what();}
         dirty=true;
     }catch(const std::exception& e){last_problem=e.what();ready=false;records.clear();fprintf(stderr,"[mod-manager] %s\n",e.what());}
+}
+// packs another app put in <root>/Import (Android: the setup screen's "Add a Cemu pack"): installed and enabled at
+// start, before the next-launch content is chosen, so they apply from this launch; the folder is removed after
+static void import_pending(){
+    fs::path dir;{std::lock_guard guard(mutex);if(!ready)return;dir=root/"Import";}
+    std::error_code ec;if(!fs::is_directory(dir,ec))return;
+    std::vector<fs::path> pending;for(const auto& e:fs::directory_iterator(dir,ec))pending.push_back(e.path());
+    for(const auto& path:pending){
+        std::set<std::string> before;{std::lock_guard guard(mutex);for(const auto& [id,r]:records)before.insert(id);}
+        std::string error;
+        if(install(path.string(),error)){
+            std::vector<std::string> added;{std::lock_guard guard(mutex);for(const auto& [id,r]:records)if(!before.contains(id))added.push_back(id);}
+            for(const auto& id:added){if(enable(id,true,error))fprintf(stderr,"[mod-manager] imported and enabled %s\n",id.c_str());else fprintf(stderr,"[mod-manager] imported %s, not enabled: %s\n",id.c_str(),error.c_str());}
+            if(added.empty())fprintf(stderr,"[mod-manager] %s updated an installed package\n",path.filename().string().c_str());
+        }else fprintf(stderr,"[mod-manager] cannot import %s: %s\n",path.filename().string().c_str(),error.c_str());
+        fs::remove_all(path,ec);
+    }
 }
 std::string directory(){std::lock_guard guard(mutex);return ready?(root/"Mods").string():"";}
 std::vector<View> list(){std::lock_guard guard(mutex);std::vector<View> out;for(const auto& [id,r]:records){const auto& m=r.manifest;View v;v.id=id;v.name=m.name;v.version=m.version;v.author=m.author;v.description=m.description;v.kind=m.kind;v.restart_required=m.kind=="content"||m.kind=="cemu";v.enabled=wanted(id);v.active=r.active;v.compatible=m.problem.empty();v.native_confirmed=confirmed(r);v.reason=m.problem.empty()?r.error:m.problem;v.status=r.status;if(m.graphics){auto diagnostics=cemu::runtime_status(id);if(!diagnostics.empty())v.status+=". "+diagnostics;}v.options=m.options;auto cfg=config(m);v.pending_restart=v.restart_required&&(v.enabled!=v.active||(m.graphics&&v.active&&!(r.startup_config==cfg)));if(m.graphics&&!m.graphics->shaders.empty()&&!cemu::vulkan()){v.active=false;v.compatible=false;v.reason="GLSL shader packs require Vulkan; choose it in Graphics and restart";}for(auto& o:v.options)o.value=cfg.get(o.id);for(const auto& dep:m.dependencies)v.dependencies.push_back(dep.id+">="+dep.version);v.conflicts=m.conflicts;out.push_back(std::move(v));}return out;}

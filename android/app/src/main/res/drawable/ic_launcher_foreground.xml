@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's picture: a crescent moon, a plain sword and dusk motes (an original design, no game art).
+     Everything stays inside the adaptive icon's 66 dp safe circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- crescent: the outer circle (54,46 r22) less the circle (62,40 r19) -->
+    <path android:fillColor="#FFE8C46A"
+        android:pathData="M51.54,24.13 A22,22 0 1,0 74.30,54.49 A19,19 0 1,1 51.54,24.13 Z" />
+    <!-- motes rising -->
+    <path android:fillColor="#B30B1618" android:pathData="M31,66h4v4h-4z M37,58h3v3h-3z M73,68h4v4h-4z M79,60h3v3h-3z M68,77h3v3h-3z M39,76h3v3h-3z" />
+    <!-- sword: pommel, grip, guard, blade with its point -->
+    <path android:fillColor="#FFC9A24A"
+        android:pathData="M54,25.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 M52.6,28h2.8v10h-2.8z M44,38h20v3.2h-20z" />
+    <path android:fillColor="#FFEDE8DA" android:pathData="M51.8,41.2h4.4v38l-2.2,5.2l-2.2,-5.2z" />
+    <path android:fillColor="#FFB9B3A2" android:pathData="M54,41.2h2.2v38l-2.2,5.2z" />
+</vector>

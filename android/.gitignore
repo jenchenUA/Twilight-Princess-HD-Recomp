@@ -1,0 +1,9 @@
+# build output; app/libs holds libmain.so, the recompiled game: never commit or share it
+build/
+app/build/
+app/libs/
+.gradle/
+local.properties
+*.apk
+# the setup app's packaged runtime, compiler and Python (tools/android/package_ondevice.py)
+app/ondevice-assets/
