@@ -76,6 +76,21 @@ Needs the Android SDK with NDK 30.0.16248370, platform 36 and build-tools 35.0.0
 `CPU=cortex-a78` tunes the code for the Snapdragon 8 Gen 2's cores and still runs on any ARMv8.2 phone;
 don't use `cortex-x3`, whose SVE instructions the Thor's kernel does not enable (SIGILL).
 
+## GitHub builds
+
+`.github/workflows/android.yml` builds the setup app on every push and pull request (the APK is kept as a build
+artifact for 14 days) and, for a tag `v*`, publishes it as a GitHub release with its SHA-256. It runs the steps
+above with placeholder game code, downloads the Wind Waker HD recomp's APK for the compiler and Python, and
+fails if `tools/release/guard.py` finds anything from the game in the APK.
+
+To sign it with your own key, so that each build installs over the previous one, add the repository secrets
+`TPHD_KEYSTORE_BASE64` (`base64 -i release.jks`), `TPHD_KEYSTORE_PASSWORD`, `TPHD_KEY_ALIAS` and, if it differs
+from the store's, `TPHD_KEY_PASSWORD`. The same variables (`TPHD_KEYSTORE` as a path) sign a local
+`./gradlew assembleRelease`. Without them the APK has a debug key and can't update an app signed otherwise.
+
+The app's own language (English or Ukrainian; Android's per-app language) is chosen with **App language** on
+the setup screen; **Game language** chooses the game's text.
+
 ## Game files
 
 Copy the extracted game (`code/`, `content/`, `meta/` of `game/`) to

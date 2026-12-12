@@ -14,14 +14,28 @@ android {
         applicationId "org.tphdrecomp.tphd"
         minSdk 33
         targetSdk 36
-        versionCode 1
-        versionName "0.1"
+        // CI (.github/workflows/android.yml) sets these from the tag and the run number
+        versionCode((System.getenv('TPHD_VERSION_CODE') ?: '1') as int)
+        versionName(System.getenv('TPHD_VERSION_NAME') ?: '0.1')
         ndk { abiFilters 'arm64-v8a' }
+    }
+    // a release key from the environment (CI: the repository's secrets), else the debug key (a personal build).
+    // APKs signed with different keys can't update each other: keep using one.
+    def keystore = System.getenv('TPHD_KEYSTORE')
+    signingConfigs {
+        if (keystore && file(keystore).exists()) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('TPHD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('TPHD_KEY_ALIAS')
+                keyPassword System.getenv('TPHD_KEY_PASSWORD') ?: System.getenv('TPHD_KEYSTORE_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug  // personal sideloaded build
+            signingConfig keystore && file(keystore).exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
     sourceSets.main.jniLibs.srcDirs = ['libs']
