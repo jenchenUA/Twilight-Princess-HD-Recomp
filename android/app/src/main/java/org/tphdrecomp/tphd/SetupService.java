@@ -373,7 +373,7 @@ public class SetupService extends Service {
                 cmd.add(lib("libtphd-extract-driver.so"));
                 cmd.addAll(args);
                 cmd.addAll(Arrays.asList("info", image.getPath()));
-                Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                Process p = withLibs(new ProcessBuilder(cmd)).redirectErrorStream(true).start();
                 p.getInputStream().readAllBytes();
                 int code = p.waitFor();
                 if (code == 0) return args;
@@ -397,6 +397,14 @@ public class SetupService extends Service {
         return new File(getApplicationInfo().nativeLibraryDir, name).getPath();
     }
 
+    /** programs run from the APK's library folder find its shared libraries (libc++_shared.so) only through
+     *  LD_LIBRARY_PATH: the dynamic linker does not search a program's own folder */
+    private ProcessBuilder withLibs(ProcessBuilder pb) {
+        String dir = getApplicationInfo().nativeLibraryDir, old = pb.environment().get("LD_LIBRARY_PATH");
+        pb.environment().put("LD_LIBRARY_PATH", old == null || old.isEmpty() ? dir : dir + ":" + old);
+        return pb;
+    }
+
     interface Lines { void line(String line) throws Exception; }
 
     /** runs a program; a failure throws with the end of its output */
@@ -405,7 +413,7 @@ public class SetupService extends Service {
         // through libtphd-notag-driver.so: tagged heap pointers off (lld aborts with them, tools/android/notag.c)
         List<String> full = new ArrayList<>(cmd);
         full.add(0, lib("libtphd-notag-driver.so"));
-        ProcessBuilder pb = new ProcessBuilder(full).directory(dir).redirectErrorStream(true);
+        ProcessBuilder pb = withLibs(new ProcessBuilder(full)).directory(dir).redirectErrorStream(true);
         if (env != null) for (String e : env) {
             int eq = e.indexOf('=');
             pb.environment().put(e.substring(0, eq), e.substring(eq + 1));
