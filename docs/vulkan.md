@@ -48,6 +48,7 @@ filter), and `gfx/vulkan/present.cpp` draws it. The TV window title starts with 
 | TV / GamePad windows, full screen, display modes, PiP, automatic PiP | yes | yes |
 | Scaling smooth / sharp / integer, FXAA | yes | yes |
 | Internal resolution, 16x AF | yes | yes |
+| Dynamic resolution | no | yes |
 | Aspect ratio (16:10, 21:9, 32:9, match window) | yes | yes |
 | Frame interpolation (60, 120, 240 fps) | yes | yes |
 | Save states (menu, Shift+F2..F6 / F2..F6) | yes | yes (a state loads with either renderer) |

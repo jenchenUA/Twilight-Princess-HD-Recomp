@@ -4,6 +4,7 @@
 // The GamePad screen modes are the AppKit host's (gfx/display_modes.cpp): the GamePad window is shown
 // in window mode and hidden in the others, which draw the GamePad picture into the TV window.
 #ifdef TPHD_SDL_HOST
+#include "dynres.h"
 #include "platform/gaming_mode.h"
 #include "aspect.h"
 #include "backend.h"
@@ -162,6 +163,9 @@ void graphics_changed() {
     char res[16];
     snprintf(res, sizeof res, "%g", gfxvk::requested_res_scale());
     put("resScale", {"TPHD_RES_SCALE"}, res);
+    char dyn[16];
+    snprintf(dyn, sizeof dyn, "%g", dynres::min_factor());
+    put("dynresMin", {"TPHD_DYNRES_MIN"}, dyn);
     put("aniso", {"TPHD_ANISO"}, gfxvk::aniso_enabled() ? "1" : "0");
     put("fxaa", {"TPHD_FXAA"}, gfxvk::fxaa_enabled() ? "1" : "0");
 #ifdef __ANDROID__
@@ -195,6 +199,7 @@ void load_saved_options() {
     auto saved = [&](const char* key, std::initializer_list<const char*> env) { return !env_set(env) && v.count(key); };
     auto num = [&](const char* key) { return atof(v[key].c_str()); };
     if (saved("resScale", {"TPHD_RES_SCALE"})) gfxvk::set_res_scale((float)num("resScale"));
+    if (saved("dynresMin", {"TPHD_DYNRES_MIN"})) dynres::set_min((float)num("dynresMin"));
     if (saved("aniso", {"TPHD_ANISO"})) gfxvk::set_aniso(num("aniso") != 0);
     if (saved("fxaa", {"TPHD_FXAA"})) gfxvk::set_fxaa(num("fxaa") != 0);
     if (saved("interpFps", {"TPHD_INTERP_FPS"})) interp::set_fps((int)num("interpFps"));

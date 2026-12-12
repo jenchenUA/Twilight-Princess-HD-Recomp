@@ -1,4 +1,5 @@
 // Shader presentation matches Metal's source-grid FXAA and scaling filters.
+#include "dynres.h"
 #include "present.h"
 #include "backend.h"
 #include "shaders.h"
@@ -270,7 +271,9 @@ void compose(VkImage image,VkImageView view,VkImageLayout& layout,VkExtent2D ext
   // sRGB texture views decode on sampling; the scan flag also identifies linear
   // scan values held in a UNORM image. sRGB targets encode shader linear output.
   const bool sourceLinear=q.sourceLinear||srgb_format(q.image->fmt.pixel);
-  auto params=present_params(fxaa&&linear,filter,scale,sourceLinear,targetLinear);params.alpha=q.alpha;
+  // dynamic resolution (dynres.h): a picture below the internal resolution can't be a whole multiple: smooth
+  const int qfilter=filter==2&&dynres::factor()<1.0f?0:filter;
+  auto params=present_params(fxaa&&linear,qfilter,scale,sourceLinear,targetLinear);params.alpha=q.alpha;
   vkCmdPushConstants(cmd,resources.layout,VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(params),&params);vkCmdDraw(cmd,3,1,0,0);
  }
  if(overlay)overlay_draw(overlay,cmd,format,extent,targetLinear);  // settings overlay on top

@@ -300,6 +300,12 @@ full-screen menus such as Collection, the map and the save prompt. The GamePad p
 2x (3840x2160), widened to the aspect ratio (21:9 at 1x is 2520x1080). Measured at 60 fps on a MacBook Air
 (M4, fanless): 1x holds 60 at 16:9, 21:9 and 32:9; 1.5x falls to 35-55 as it warms up; 2x to about 30-38.
 
+**Dynamic resolution** (Vulkan). Off, **Down to 75%** or **Down to 50%**: while the graphics chip can't keep up
+with the frame rate, the 3D view is drawn at a lower share of the internal resolution, in steps (7/8, 3/4, 5/8,
+1/2), and goes back up when there is room; when the processor is the limit it stays. The picture gets softer
+meanwhile; a change takes one slower frame (each render target is redrawn at the new size once).
+`TPHD_DYNRES_MIN=0.75|0.5|0` sets it for one run. From the Wind Waker HD recomp.
+
 **Bloom and HUD.** Bloom (the glow around bright areas, strongest in the Twilight) at its original
 strength, reduced to half, or off; and the HUD (hearts, rupees, buttons, map icon) shown or hidden, for
 screenshots. Menus and messages always show. `TPHD_BLOOM=reduced|off`, `TPHD_HUD=0`.

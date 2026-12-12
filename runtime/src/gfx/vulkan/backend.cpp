@@ -19,6 +19,7 @@
 #include "platform/input_sdl.h"
 #include "platform/mouse_sdl.h"
 #include <SDL3/SDL_vulkan.h>
+#include "dynres.h"
 #endif
 #include "platform/display_rate.h"
 #include "platform/host.h"
@@ -467,8 +468,10 @@ static void init_gpu_timestamp_queries() {
   const char* requested = std::getenv("TPHD_VK_GPU_TIMESTAMPS");
   const char* passes = std::getenv("TPHD_VK_GPU_PASS_TIMESTAMPS");
   const bool passRequested = passes && !std::strcmp(passes, "1");
-  if ((!requested || std::strcmp(requested, "1")) && !passRequested) return;
+  // the query pools are made anyway (cheap): dynamic resolution (dynres.h) times the command buffers while it is on
+  const bool report = (requested && !std::strcmp(requested, "1")) || passRequested;
   if (!timestamp_capable(R.gpuTimestampValidBits, R.properties.limits.timestampPeriod)) {
+    if (!report) return;
     LOG("[vulkan GPU timestamps] unsupported: valid bits %u, period %.9g ns",
         R.gpuTimestampValidBits, double(R.properties.limits.timestampPeriod));
     return;
@@ -487,7 +490,9 @@ static void init_gpu_timestamp_queries() {
     }
   }
   R.gpuTimestampsEnabled = true;
+  R.gpuTimestampsReport = report;
   R.gpuPassTimestampsEnabled = passRequested;
+  if (!report) return;
   if (passRequested) LOG("[vulkan GPU pass timestamps] enabled: 256 bounded scopes/submission; stage intervals may overlap or include stalls; NOT GPU busy time");
   LOG("[vulkan GPU timestamps] enabled: %u valid bits, %.9g ns/tick; submission intervals, NOT GPU busy time",
       R.gpuTimestampValidBits, double(R.properties.limits.timestampPeriod));
@@ -513,6 +518,11 @@ static void collect_gpu_timestamp_queries(Renderer::Submission& slot) {
   }
   const double ns = double(timestamp_elapsed_ticks(values[0].ticks, values[1].ticks,
       R.gpuTimestampValidBits)) * double(R.properties.limits.timestampPeriod);
+  if (dynres::on()) {
+    const uint64_t mask = R.gpuTimestampValidBits == 64 ? UINT64_MAX : (uint64_t{1} << R.gpuTimestampValidBits) - 1;
+    const double start = double(values[0].ticks & mask) * double(R.properties.limits.timestampPeriod);
+    dynres::gpu_interval(start, start + ns);
+  }
   auto& stats = R.gpuTimestampStats;
   ++stats.submissions;
   stats.intervalNs += ns;
@@ -570,7 +580,7 @@ static void report_gpu_pass_timestamps(double frames) {
 }
 static void report_gpu_timestamps() {
   static uint64_t previousFrame = 0;
-  if (!R.gpuTimestampsEnabled || R.frame - previousFrame < 120) return;
+  if (!R.gpuTimestampsEnabled || !R.gpuTimestampsReport || R.frame - previousFrame < 120) return;
   const auto& stats = R.gpuTimestampStats;
   const double frames = double(R.frame - previousFrame);
   LOG("[vulkan GPU timestamps] submission interval sum %.3f ms/frame; max %.3f ms/submission; %llu submissions; %llu unavailable; %llu zero; NOT GPU busy time%s",
@@ -589,7 +599,7 @@ VkCommandBuffer command_buffer() {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vk_check(vkBeginCommandBuffer(R.cmd, &bi), "begin command buffer");
     R.recording = true;
-    if (R.gpuTimestampsEnabled) {
+    if (R.gpuTimestampsEnabled && (R.gpuTimestampsReport || dynres::on())) {
       auto& slot = R.submissions[R.activeSubmission];
       vkCmdResetQueryPool(R.cmd, slot.timestampQueries, 0,
           R.gpuPassTimestampsEnabled ? 2 + 2 * Renderer::Submission::maxGpuScopes : 2);

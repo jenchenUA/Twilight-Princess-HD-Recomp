@@ -73,6 +73,7 @@ struct Renderer {
  bool samplerMipLodBias=true,separateStencilMaskRef=true,constantAlphaColorBlendFactors=true,vertexAttributeAccessBeyondStride=true,samplerMirrorClampToEdge=false;
  VkPhysicalDeviceProperties properties{}; VkQueue queue=VK_NULL_HANDLE; uint32_t queueFamily=0;
  bool gpuTimestampsEnabled=false,gpuPassTimestampsEnabled=false;
+ bool gpuTimestampsReport=false; // TPHD_VK_GPU_TIMESTAMPS / _PASS_: log them (else only for dynamic resolution, dynres.h)
  uint32_t gpuTimestampValidBits=0;
  struct GpuTimestampStats {
   double intervalNs=0,maxIntervalNs=0;

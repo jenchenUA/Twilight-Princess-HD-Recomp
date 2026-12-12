@@ -1,3 +1,4 @@
+#include "dynres.h"
 #include "mods/cemu_pack.h"
 // Guest surfaces backed by Vulkan images. LatteAddrLib supplies guest tiling geometry.
 #include "backend.h"
@@ -108,7 +109,10 @@ void latch_res_scale() {
     }();
     for (auto& [f, v] : at)
         if (R.frame == f) set_res_scale(v);
-    g_res_frame = g_res_requested.load(std::memory_order_relaxed);
+    // dynamic resolution (dynres.h): a share of the chosen internal resolution while the GPU can't keep up;
+    // a render target is rescaled when it is next drawn (rescale)
+    const float base = g_res_requested.load(std::memory_order_relaxed);
+    g_res_frame = base * dynres::latch(R.frame, base);
     latch_aspect();
 }
 

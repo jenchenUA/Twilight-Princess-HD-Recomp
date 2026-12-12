@@ -1,3 +1,4 @@
+#include "dynres.h"
 #include <mutex>
 // In-game settings overlay: the Dear ImGui user interface (see overlay.h). The renderers draw the
 // resulting ImDrawData (gfx/overlay_metal.mm, gfx/vulkan/overlay.cpp); the hosts feed input and apply
@@ -580,6 +581,22 @@ void tab_graphics() {
         if (i) ImGui::SameLine();
         float s = scales[i];
         if (radio(names[i], std::fabs(cur - s) < 0.01f)) post_changed([s] { hostui::set_res_scale(s); });
+    }
+
+    if (render::active() == render::Api::Vulkan) {
+        heading("Dynamic resolution");
+        static const float mins[] = {0.0f, 0.75f, 0.5f};
+        static const char* const minNames[] = {"Off", "Down to 75%", "Down to 50%"};
+        const float m = dynres::min_factor();
+        for (int i = 0; i < 3; i++) {
+            if (i) ImGui::SameLine();
+            const float v = mins[i];
+            if (radio(minNames[i], std::fabs(m - v) < 0.01f)) post_changed([v] { dynres::set_min(v); });
+        }
+        help("While the graphics chip can't keep up with the frame rate, the 3D view is drawn at a lower\n"
+             "resolution (in steps, down to the share chosen here), and goes back up when there is room.\n"
+             "The picture gets softer meanwhile. A change takes one slower frame.");
+        if (dynres::on()) ImGui::TextDisabled("%s", dynres::status().c_str());
     }
 
     heading("Aspect ratio");
