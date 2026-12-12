@@ -72,4 +72,16 @@
     <string name="lang_de">Німецька</string>
     <string name="lang_it">Італійська</string>
     <string name="lang_ja">Японська</string>
+    <string name="app_language">Мова додатка</string>
+    <string name="app_language_system">Як у системі</string>
+    <string name="app_language_note">Мова цих екранів і бічної панелі. Мову текстів самої гри вибирає «Мова гри».</string>
+    <string name="save_export">Експортувати збереження</string>
+    <string name="save_import">Імпортувати збереження</string>
+    <string name="save_share">Надіслати збереження…</string>
+    <string name="save_none">Збережень ще немає</string>
+    <string name="save_exported">Збереження експортовано в Download</string>
+    <string name="save_export_failed">Не вдалося експортувати збереження: %1$s</string>
+    <string name="save_not_a_save">У цьому zip немає збереження Twilight Princess HD (user/ZTP00.dat)</string>
+    <string name="save_imported">Збереження імпортовано (попереднє — у %1$s)</string>
+    <string name="save_import_failed">Не вдалося імпортувати збереження: %1$s</string>
 </resources>

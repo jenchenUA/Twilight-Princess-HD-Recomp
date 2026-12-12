@@ -83,6 +83,7 @@ public class SetupActivity extends Activity {
         packs = add(more, Style.button(this, getString(R.string.packs_button), v -> packsDialog()));
         driver = add(more, Style.button(this, getString(R.string.driver_button), v -> driverDialog()));
         language = add(more, Style.button(this, getString(R.string.language_button), v -> languageDialog()));
+        add(more, Style.button(this, getString(R.string.app_language), v -> appLanguageDialog()));
         root.addView(more);
         extras = Style.text(this, "", 13, Style.MUTED);
         extras.setGravity(Gravity.CENTER);
@@ -368,6 +369,40 @@ public class SetupActivity extends Activity {
         outer.addView(buttons);
         dialog[0] = Style.dialog(this, CemuPacks.title(pack), outer);
         dialog[0].show();
+    }
+
+    // ---- the app's own language (Android's per-app language, res/xml/locales_config.xml)
+
+    private void appLanguageDialog() {
+        android.app.LocaleManager lm = getSystemService(android.app.LocaleManager.class);
+        String now = lm.getApplicationLocales().isEmpty() ? "" : lm.getApplicationLocales().get(0).getLanguage();
+        String[][] choices = {{"", getString(R.string.app_language_system)}, {"en", "English"}, {"uk", "Українська"}};
+        LinearLayout body = column();
+        AlertDialog[] dialog = new AlertDialog[1];
+        Button chosen = null;
+        for (String[] c : choices) {
+            Button b = Style.button(this, (c[0].equals(now) ? "\u25C6 " : "") + c[1], v -> {
+                dialog[0].dismiss();
+                // Android saves it, applies it to every process of the app and recreates the open screens
+                lm.setApplicationLocales(c[0].isEmpty() ? android.os.LocaleList.getEmptyLocaleList()
+                                                        : android.os.LocaleList.forLanguageTags(c[0]));
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, (int) (4 * Style.dp(this)), 0, (int) (4 * Style.dp(this)));
+            body.addView(b, lp);
+            if (chosen == null || c[0].equals(now)) chosen = b;
+        }
+        TextView note = Style.text(this, getString(R.string.app_language_note), 12, Style.MUTED);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(0, (int) (12 * Style.dp(this)), 0, (int) (8 * Style.dp(this)));
+        body.addView(note);
+        LinearLayout buttons = row();
+        add(buttons, Style.button(this, getString(R.string.dialog_close), v -> dialog[0].dismiss()));
+        body.addView(buttons);
+        dialog[0] = Style.dialog(this, getString(R.string.app_language), body);
+        dialog[0].show();
+        chosen.requestFocus();
     }
 
     // ---- text language (the dump's languages: GameLanguages)
