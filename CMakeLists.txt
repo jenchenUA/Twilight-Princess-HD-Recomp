@@ -353,6 +353,11 @@ target_compile_options(snapshot_cache_test PRIVATE -UNDEBUG)
 # gyro: orientation integration, axis mapping, Cemuhook (DSU) packets, mouse as a gyro, settings
 # (runtime/src/motion/)
 set(MOTION_SOURCES runtime/src/motion/motion.cpp runtime/src/motion/fusion.cpp runtime/src/motion/dsu.cpp)
+# Android heat guard (runtime/src/platform/heat_guard.h): limits, temperatures, devices without a forecast
+add_executable(heat_guard_test runtime/tools/heat_guard_test.cpp)
+target_include_directories(heat_guard_test PRIVATE runtime/src)
+target_compile_options(heat_guard_test PRIVATE -UNDEBUG)
+add_test(NAME heat_guard_policy COMMAND heat_guard_test)
 add_executable(motion_test runtime/tools/motion_test.cpp ${MOTION_SOURCES})
 target_include_directories(motion_test PRIVATE runtime/src)
 target_compile_options(motion_test PRIVATE -UNDEBUG)

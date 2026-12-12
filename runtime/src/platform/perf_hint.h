@@ -3,6 +3,7 @@
 // falls behind (without it, a phone left the render thread's prime core at about 1 GHz).
 // No-ops elsewhere.
 #pragma once
+#include <string>
 
 namespace perf_hint {
 void add_current_thread();  // a thread whose work makes the frames (render thread, game main thread)
@@ -13,4 +14,9 @@ void frame_done();          // render thread, once per presented frame
 // overlay) counts as a new choice.
 bool fps60_chosen();
 void set_fps60_chosen(bool on);
+// Graphics > Heat guard (heat_guard.h): 0 normal, 1 relaxed, 2 off; the setter saves it ("heatGuard")
+int heat_guard_setting();
+void set_heat_guard_setting(int setting);
+// the status line under the setting: the device class, the readings and whether 60 fps is paused for heat
+std::string heat_guard_status();
 }

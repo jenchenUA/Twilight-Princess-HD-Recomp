@@ -1,4 +1,5 @@
 #include "dynres.h"
+#include "../platform/perf_hint.h"
 #include <mutex>
 // In-game settings overlay: the Dear ImGui user interface (see overlay.h). The renderers draw the
 // resulting ImDrawData (gfx/overlay_metal.mm, gfx/vulkan/overlay.cpp); the hosts feed input and apply
@@ -598,6 +599,23 @@ void tab_graphics() {
              "The picture gets softer meanwhile. A change takes one slower frame.");
         if (dynres::on()) ImGui::TextDisabled("%s", dynres::status().c_str());
     }
+#ifdef __ANDROID__
+    heading("Heat guard");
+    {
+        static const char* const guardNames[] = {"Normal", "Relaxed", "Off"};
+        const int cur = perf_hint::heat_guard_setting();
+        for (int i = 0; i < 3; i++) {
+            if (i) ImGui::SameLine();
+            if (radio(guardNames[i], cur == i)) hostui::post([i] { perf_hint::set_heat_guard_setting(i); });
+        }
+        help("When the device gets close to its thermal limit, 60 fps pauses and the game keeps a steady 30 fps\n"
+             "until it cools down, instead of the clocks dropping and the game slowing below 30. Handhelds with a\n"
+             "fan (AYN, AYANEO, Retroid) also go by their battery and CPU/GPU temperatures. Relaxed lets the device\n"
+             "run a step hotter first; Off never pauses for heat.");
+        const std::string st = perf_hint::heat_guard_status();
+        if (!st.empty()) ImGui::TextDisabled("%s", st.c_str());
+    }
+#endif
 
     heading("Aspect ratio");
     int am = aspect::mode();

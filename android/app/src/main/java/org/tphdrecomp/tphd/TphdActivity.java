@@ -42,6 +42,27 @@ public class TphdActivity extends SDLActivity {
      * The view button (GamePad-only view) is hidden too. files/env.txt can still set TPHD_PRO_CONTROLLER on a device
      * with two screens, or TPHD_VIEW_BUTTON=1.
      */
+    /**
+     * The heat guard's kind of device (runtime/src/platform/heat_guard.h): actively cooled Android handhelds
+     * (AYN Odin / Thor, AYANEO, KONKR, Retroid) pause 60 fps later than phones and also check real
+     * temperatures. files/env.txt can still set TPHD_HEAT_DEVICE.
+     */
+    private void heatDevice() {
+        String maker = norm(android.os.Build.MANUFACTURER), brand = norm(android.os.Build.BRAND),
+               model = norm(android.os.Build.MODEL);
+        boolean fan = maker.equals("ayn") || brand.equals("ayn") || model.startsWith("odin") || model.startsWith("ayn")
+            || maker.equals("ayaneo") || brand.equals("ayaneo") || maker.equals("aya") || model.startsWith("ayaneo")
+            || maker.equals("konkr") || brand.equals("konkr") || model.startsWith("konkr")
+            || maker.contains("retroid") || brand.contains("retroid") || model.startsWith("retroid");
+        try {
+            android.system.Os.setenv("TPHD_HEAT_DEVICE", fan ? "fan" : "phone", false);
+        } catch (android.system.ErrnoException e) {
+            Log.w("tphd", "heat guard device: " + e);
+        }
+    }
+
+    private static String norm(String s) { return s == null ? "" : s.trim().toLowerCase(java.util.Locale.ROOT); }
+
     private void singleScreen() {
         android.hardware.display.DisplayManager dm = getSystemService(android.hardware.display.DisplayManager.class);
         boolean second = false;
@@ -75,6 +96,7 @@ public class TphdActivity extends SDLActivity {
             Log.w("tphd", "driver choice: " + e);
         }
         singleScreen();
+        heatDevice();
         if (!OnDeviceGame.isReady(this)) {  // no game yet (a shortcut, a controller plugged in): the setup screen
             super.onCreate(savedInstanceState);
             startActivity(new Intent(this, SetupActivity.class));
