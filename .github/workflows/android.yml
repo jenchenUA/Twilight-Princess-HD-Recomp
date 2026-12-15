@@ -46,6 +46,11 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
 
+      # Gradle's downloads kept between runs (written by main, read by tags): without it every run fetches
+      # all of them from Maven Central, and the main and tag runs of a release together got 429 Too Many Requests
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install the NDK and SDK packages
         timeout-minutes: 15
         run: |
