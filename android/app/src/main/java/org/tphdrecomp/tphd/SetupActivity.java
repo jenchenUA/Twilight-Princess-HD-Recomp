@@ -28,9 +28,12 @@ import java.util.Map;
 
 // The app's first screen: choose your dump (from any folder), the app prepares the game on the
 // device (SetupService), and Play starts it once it is ready. Also: Cemu packs (CemuPacks) and the
-// Vulkan driver (VulkanDrivers).
+// Vulkan driver (VulkanDrivers). Once the game is ready the app icon starts it without this screen (skip);
+// the drawer over the game (GameDrawer) has the same settings and opens this screen, as does the icon's
+// "Settings" shortcut, for when the game does not start.
 public class SetupActivity extends Activity {
-    /** start the game as soon as the screen opens (GameDrawer: the game starts again with a new language) */
+    /** start the game as soon as the screen opens, prepared first if it has to be (GameDrawer: the game starts
+     * again with other settings) */
     static final String EXTRA_PLAY = "play";
     private static final int PICK_DUMP = 1, PICK_KEYS = 2, PICK_PACK = 3, PICK_DRIVER = 4;
     private TextView state, detail, extras;
@@ -45,6 +48,11 @@ public class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (saved == null && skip()) {
+            startGame();
+            finish();
+            return;
+        }
         if (saved != null) pendingDump = saved.getParcelable("dump", Uri.class);
         float dp = Style.dp(this);
         LinearLayout root = new LinearLayout(this);
@@ -74,7 +82,10 @@ public class SetupActivity extends Activity {
         LinearLayout main = row();
         pick = add(main, Style.button(this, getString(R.string.setup_pick), v -> pickDump()));
         prepare = add(main, Style.button(this, getString(R.string.setup_prepare), v -> start(null, null)));
-        cancel = add(main, Style.button(this, getString(R.string.setup_cancel), v -> SetupService.cancel(this)));
+        cancel = add(main, Style.button(this, getString(R.string.setup_cancel), v -> {
+            playWhenReady = false;
+            SetupService.cancel(this);
+        }));
         play = add(main, Style.button(this, getString(R.string.setup_play), v -> play()));
         root.addView(main);
 
@@ -114,10 +125,24 @@ public class SetupActivity extends Activity {
         playIfAsked(intent);
     }
 
+    /** opened by the app icon with the game ready, and nothing to tell the player */
+    private boolean skip() {
+        return Intent.ACTION_MAIN.equals(getIntent().getAction()) && !getIntent().getBooleanExtra(EXTRA_PLAY, false)
+            && !SetupService.status().running && OnDeviceGame.isReady(this) && LogShare.unseenCrash(this) == null;
+    }
+
+    private boolean playWhenReady;  // EXTRA_PLAY, and the game is being prepared for it
+
     private void playIfAsked(Intent intent) {
         if (intent == null || !intent.getBooleanExtra(EXTRA_PLAY, false)) return;
         intent.removeExtra(EXTRA_PLAY);
-        handler.postDelayed(this::play, 1200);  // after the old game process has ended
+        handler.postDelayed(() -> {  // after the old game process has ended
+            if (OnDeviceGame.isReady(this)) play();
+            else if (OnDeviceGame.hasGameFiles(this)) {
+                playWhenReady = true;  // refresh() starts it
+                start(null, null);
+            }
+        }, 1200);
     }
 
     private LinearLayout row() {
@@ -175,6 +200,11 @@ public class SetupActivity extends Activity {
     private void refresh() {
         SetupService.Status s = SetupService.status();
         boolean ready = !s.running && OnDeviceGame.isReady(this);
+        if (ready && playWhenReady) {
+            playWhenReady = false;
+            play();
+            return;
+        }
         boolean files = OnDeviceGame.hasGameFiles(this);
         String text, more = "";
         if (s.running) {
@@ -183,6 +213,7 @@ public class SetupActivity extends Activity {
             more = s.detail;
         } else if (ready) {
             text = getString(R.string.setup_ready);
+            more = getString(R.string.setup_ready_hint);  // from now on the icon skips this screen
         } else if (s.error != null) {
             text = getString(R.string.setup_failed);
             more = s.error;
@@ -275,10 +306,30 @@ public class SetupActivity extends Activity {
 
     private void play() {
         if (!OnDeviceGame.isReady(this)) return;
+        startGame();
+        finish();
+    }
+
+    private void startGame() {
+        if (!gameRunning()) {
+            try {
+                CemuPacks.removeAsked(this);
+            } catch (Exception e) {
+                Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+            }
+        }
         File built = OnDeviceGame.builtLibrary(this);
         if (built != null) built.setLastModified(System.currentTimeMillis());  // SetupService keeps the builds used last
         startActivity(new Intent(this, TphdActivity.class));
-        finish();
+    }
+
+    /** the game's process (the app's main one) is there, perhaps in the background */
+    private boolean gameRunning() {
+        List<android.app.ActivityManager.RunningAppProcessInfo> all =
+            getSystemService(android.app.ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (android.app.ActivityManager.RunningAppProcessInfo p : all)
+            if (p.processName.equals(getPackageName())) return true;
+        return false;
     }
 
     // ---- Cemu packs

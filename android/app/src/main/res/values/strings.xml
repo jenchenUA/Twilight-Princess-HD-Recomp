@@ -90,4 +90,14 @@
     <string name="share_log_failed">Could not make the report: %1$s</string>
     <string name="crash_title">The game stopped</string>
     <string name="crash_note">The game ended unexpectedly last time (%1$s: %2$s). A report with the game\'s logs and this device\'s details, no saves or game files, can help find the cause. You choose where it goes.</string>
+    <string name="drawer_settings">Settings</string>
+    <string name="drawer_apply">Apply: restart the game</string>
+    <string name="packs_leaving">removed when the game restarts</string>
+    <string name="packs_keep">Keep</string>
+    <string name="packs_file">file pack</string>
+    <string name="driver_use">Use this driver</string>
+    <string name="drawer_packs_note">Changes apply when the game restarts; progress since your last save is lost. New code patches are built first, usually in under a minute.</string>
+    <string name="drawer_driver_note">The driver applies when the game restarts; progress since your last save is lost. If the game does not start with it, choose the system driver on the setup screen: it opens after a crash, or hold the app icon and choose Settings.</string>
+    <string name="setup_ready_hint">From now on the app icon starts the game directly. Languages, Cemu packs, the Vulkan driver and this screen are in the game: press Back, then Settings. If the game does not start, hold the app icon and choose Settings.</string>
+    <string name="drawer_hint">Settings: press Back in the game</string>
 </resources>

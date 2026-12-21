@@ -79,6 +79,38 @@ final class CemuPacks {
         OnDeviceGame.deleteTree(pack);
     }
 
+    // The running game reads its file packs, so the drawer only asks for their removal; SetupActivity does it
+    // before the game starts again.
+    private static File removals(Context c) { return new File(c.getNoBackupFilesDir(), "remove-packs.json"); }
+
+    private static java.util.Set<String> removalNames(Context c) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(OnDeviceGame.readText(removals(c)));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    static boolean removalAsked(Context c, File pack) { return removalNames(c).contains(pack.getName()); }
+
+    static boolean removalsAsked(Context c) { return !removalNames(c).isEmpty(); }
+
+    static void askRemoval(Context c, File pack, boolean remove) throws IOException {
+        java.util.Set<String> names = removalNames(c);
+        if (remove) names.add(pack.getName()); else names.remove(pack.getName());
+        OnDeviceGame.writeText(removals(c), new org.json.JSONArray(names).toString());
+    }
+
+    /** does the removals asked for; only while the game is not running */
+    static void removeAsked(Context c) throws IOException {
+        java.util.Set<String> names = removalNames(c);
+        if (names.isEmpty()) return;
+        for (File pack : filePacks(c)) if (names.contains(pack.getName())) removeFilePack(c, pack);
+        removals(c).delete();
+    }
+
     /** the installed code packs, by name */
     static List<File> codePacks(Context c) {
         File[] all = codeDir(c).listFiles(File::isDirectory);

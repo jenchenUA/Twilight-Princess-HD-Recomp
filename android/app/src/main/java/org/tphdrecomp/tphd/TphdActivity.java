@@ -18,6 +18,22 @@ import java.io.File;
 public class TphdActivity extends SDLActivity {
     /** the game library of this process: with other packs chosen meanwhile, OnDeviceGame.library is another one */
     private static String loaded;
+    /** the driver this process started with (null: the system's) */
+    private static String driverUsed;
+
+    /** packs or the driver differ from what the running game started with */
+    static boolean settingsChanged(android.content.Context c) {
+        File lib = OnDeviceGame.isReady(c) ? OnDeviceGame.library(c) : null;  // null: new packs, not built yet
+        if (lib == null || !lib.getAbsolutePath().equals(loaded)) return true;
+        VulkanDrivers.Driver d = VulkanDrivers.selected(c);
+        if (!java.util.Objects.equals(driverUsed, d == null ? null : d.dir.getName())) return true;
+        if (CemuPacks.removalsAsked(c)) return true;
+        for (File pack : CemuPacks.filePacks(c)) if (CemuPacks.pending(c, pack)) return true;
+        return false;
+    }
+
+    static boolean usesDriver(VulkanDrivers.Driver d) { return d.dir.getName().equals(driverUsed); }
+
     private GamePadDisplay gamePadDisplay;  // the GamePad picture on a second display (AYN Thor)
     @Override
     protected String[] getLibraries() {
@@ -91,6 +107,7 @@ public class TphdActivity extends SDLActivity {
         // the Vulkan driver chosen on the setup screen (VulkanDrivers), read by the renderer at its start
         try {
             VulkanDrivers.Driver driver = VulkanDrivers.selected(this);
+            driverUsed = driver == null ? null : driver.dir.getName();
             if (driver != null) {
                 android.system.Os.setenv("TPHD_VK_DRIVER", new File(driver.dir, driver.library).getPath(), true);
                 android.system.Os.setenv("TPHD_VK_DRIVER_HOOKS", getApplicationInfo().nativeLibraryDir, true);
@@ -125,6 +142,15 @@ public class TphdActivity extends SDLActivity {
         getWindow().setDecorFitsSystemWindows(false);
         hideSystemBars(getWindow());
         gamePadDisplay = new GamePadDisplay(this);
+        settingsHint();
+    }
+
+    /** once, at the first start: where the settings are, as the icon opens the game without the setup screen */
+    private void settingsHint() {
+        android.content.SharedPreferences p = getSharedPreferences("hints", MODE_PRIVATE);
+        if (p.getBoolean("drawer", false)) return;
+        p.edit().putBoolean("drawer", true).apply();
+        android.widget.Toast.makeText(this, R.string.drawer_hint, android.widget.Toast.LENGTH_LONG).show();
     }
 
     @Override
@@ -132,6 +158,7 @@ public class TphdActivity extends SDLActivity {
         super.onResume();
         hideSystemBars(getWindow());
         if (gamePadDisplay != null) gamePadDisplay.start();
+        if (drawer != null) drawer.resumed();
     }
 
     @Override
@@ -146,13 +173,26 @@ public class TphdActivity extends SDLActivity {
         super.onPause();
     }
 
-    // ---- Back: a drawer with "continue", "setup screen" and "quit" (GameDrawer)
+    // ---- Back: a drawer with "continue", "settings" and "quit" (GameDrawer)
 
     private GameDrawer drawer;
+    private android.os.LocaleList drawerLocales;
 
     private GameDrawer drawer() {
-        if (drawer == null) drawer = new GameDrawer(this);
+        if (drawer == null) {
+            drawer = new GameDrawer(this);
+            drawerLocales = getResources().getConfiguration().getLocales();
+        }
         return drawer;
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (drawer == null || c.getLocales().equals(drawerLocales)) return;
+        GameDrawer old = drawer;  // its texts are in the old language
+        drawer = null;
+        drawer().replace(old);
     }
 
     @Override

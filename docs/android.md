@@ -13,7 +13,10 @@ There are two ways to build it:
 
 ## The setup app
 
-The app opens on a setup screen. **Choose dump file** opens Android's file picker, so the dump can be in any
+The app opens on a setup screen until the game is prepared; after that the app icon starts the game directly.
+The setup screen comes back when there is something to do (a new app version, a crash report to offer), from the
+drawer in the game, and from the icon's **Settings** shortcut (hold the icon), for when the game does not start.
+**Choose dump file** opens Android's file picker, so the dump can be in any
 folder (Download, an SD card, a USB drive):
 
 - a Cemu archive (`.wua`, the USA game, title `000500001019e500`), or
@@ -63,8 +66,10 @@ the mod manager's `Import` folder and are installed and enabled at the game's ne
 `meta.json` names the library) or goes back to the system driver. The game loads the chosen one with
 libadrenotools (`TPHD_VK_DRIVER`, set by the app), as the Wind Waker HD recomp does.
 
-In the game, **Back** opens a drawer: **Continue**, **Setup screen** (packs, driver) and **Quit the game**. The
-D-pad moves in it, A presses, B or Back closes it.
+In the game, **Back** opens a drawer: **Continue**, **Settings** and **Quit the game**. Settings has the game's
+and the app's language, Cemu packs with their presets, the Vulkan driver, the problem report and the setup
+screen (for another dump). Changed packs or drivers show **Apply**, which restarts the game and builds new code
+patches first when they need it. The D-pad moves in it, A presses, B or Back goes back a page or closes it.
 
 ## Build from your computer
 
@@ -92,7 +97,7 @@ from the store's, `TPHD_KEY_PASSWORD`. The same variables (`TPHD_KEYSTORE` as a 
 `./gradlew assembleRelease`. Without them the APK has a debug key and can't update an app signed otherwise.
 
 The app's own language (English or Ukrainian; Android's per-app language) is chosen with **App language** on
-the setup screen; **Game language** chooses the game's text.
+the setup screen or in the drawer; **Game language** chooses the game's text.
 
 ## Game files
 

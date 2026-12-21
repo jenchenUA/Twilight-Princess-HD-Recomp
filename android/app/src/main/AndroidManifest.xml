@@ -41,7 +41,7 @@
             android:preferMinimalPostProcessing="true"
             android:exported="false" />
 
-        <!-- the first screen: choose the dump, the game is prepared on the device, Play -->
+        <!-- the first screen: choose the dump, the game is prepared on the device, Play; skipped once it is ready -->
         <!-- own process: the game's (TphdActivity) can end while it stays, and preparing never slows the game -->
         <activity android:name=".SetupActivity"
             android:process=":setup"
@@ -64,6 +64,15 @@
         <service android:name=".SetupService"
             android:process=":setup"
             android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <!-- the drawer's file picker (packs, drivers): a transparent screen over the game -->
+        <activity android:name=".PickActivity"
+            android:process=":tools"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:exported="false" />
 
         <!-- save export/import (launcher shortcuts); own process, so they can stop the game's -->

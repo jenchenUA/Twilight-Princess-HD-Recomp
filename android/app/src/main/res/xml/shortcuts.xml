@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- long-press the app icon: export the save as a zip / import one (from another phone or the PC
-     version's save/ folder) -->
+     version's save/ folder); the setup screen, which the icon skips once the game is ready -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="settings"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/drawer_settings">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="org.tphdrecomp.tphd"
+            android:targetClass="org.tphdrecomp.tphd.SetupActivity" />
+    </shortcut>
     <shortcut android:shortcutId="export_save"
         android:enabled="true"
         android:shortcutShortLabel="@string/save_export">
