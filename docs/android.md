@@ -24,10 +24,13 @@ The app then prepares the game on the device: it copies the dump into its own st
 programs open the chosen file only through the app) and extracts it to `files/game/`, translates
 `code/Zelda.rpx` to C (`tools/recomp/recomp.py`, run by the APK's Python), compiles the C files with the APK's
 clang (`-O3 -ffp-contract=off`, as on the computer) and links them with the runtime package into
-`no_backup/ondevice/libtphdgame.so`. **Play** turns on when that is done. On the AYN Thor this took
+a library in `no_backup/ondevice/libs/`. **Play** turns on when that is done. On the AYN Thor this took
 about 6 minutes (translation under a minute, compiling about 5 with 5 compilers at a time, linking a few seconds). A progress notification stays while it runs, so you can leave the app; **Cancel** stops it, and
-**Prepare the game** continues where it stopped (compiled files are kept). An app update with a new runtime
-only links the game again. When the game files are already in `files/game/` (copied over USB), **Prepare
+**Prepare the game** continues where it stopped (compiled files are kept). Compiled files are named by their
+contents (`OnDeviceGame`), so a later change compiles only the sources that differ: another preset of a code
+pack took 18 seconds on the Thor (2 of 110 sources). The last 4 game libraries are kept as well (1 when less
+than 3 GB are free): packs and presets that were built before are ready at once. An app update with a new
+runtime only links the game again. When the game files are already in `files/game/` (copied over USB), **Prepare
 the game** builds from them without a dump.
 
 Build the setup app:
@@ -53,7 +56,7 @@ with "Pointer tag ... was truncated" otherwise.
 folder of packs. Android does not let apps pick `Android/data`, so copy Cemu's `graphicPacks` (or the packs you
 want) to Download first. Packs with code (`patches.txt` or `*.asm`) are built into the game when it is
 prepared (`cemu_patches.py resolve`, then `recomp.py --cemu-patches`); **Presets** picks theirs, and the screen
-asks to prepare the game again after a change. Packs that only replace game files (translations, textures) go to
+asks to prepare the game again after a change, unless that set was built before. Packs that only replace game files (translations, textures) go to
 the mod manager's `Import` folder and are installed and enabled at the game's next start (Settings > Mods).
 
 **Vulkan driver** adds an Adreno driver package (the ZIPs Cemu and other emulators use, such as Mesa Turnip:

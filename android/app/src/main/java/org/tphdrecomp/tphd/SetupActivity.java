@@ -187,7 +187,7 @@ public class SetupActivity extends Activity {
             text = getString(R.string.setup_failed);
             more = s.error;
         } else if (files) {
-            text = getString(files && OnDeviceGame.builtLibrary(this).isFile()
+            text = getString(files && OnDeviceGame.hasOtherBuild(this)
                 ? R.string.setup_needs_update : R.string.setup_files_found);
         } else {
             text = getString(R.string.setup_choose);
@@ -275,6 +275,8 @@ public class SetupActivity extends Activity {
 
     private void play() {
         if (!OnDeviceGame.isReady(this)) return;
+        File built = OnDeviceGame.builtLibrary(this);
+        if (built != null) built.setLastModified(System.currentTimeMillis());  // SetupService keeps the builds used last
         startActivity(new Intent(this, TphdActivity.class));
         finish();
     }

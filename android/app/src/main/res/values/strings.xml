@@ -48,7 +48,7 @@
     <string name="packs_preset">Preset</string>
     <string name="packs_remove">Remove</string>
     <string name="packs_save">Save</string>
-    <string name="packs_note">A pack folder (with rules.txt) or a folder of packs, e.g. Cemu\'s graphicPacks copied to Download. Code patches: prepare the game again after a change. File packs: installed at the game\'s next start.</string>
+    <string name="packs_note">A pack folder (with rules.txt) or a folder of packs, e.g. Cemu\'s graphicPacks copied to Download. Code patches: prepare the game again after a change (only the changed code is compiled); sets built before are ready at once. File packs: installed at the game\'s next start.</string>
     <string name="packs_copying">Copying the packs</string>
     <string name="packs_added_prefix">Added:</string>
     <string name="packs_added">Added: %1$d code packs, %2$d file packs</string>

@@ -165,17 +165,78 @@ public class SetupService extends Service {
         File sdk = asset("runtime-sdk.zip");
         JSONObject manifest = new JSONObject(OnDeviceGame.readText(new File(sdk, "manifest.json")));
 
+        File objects = OnDeviceGame.objects(this), configs = OnDeviceGame.configs(this), libs = OnDeviceGame.libraries(this);
+        for (File dir : new File[] {objects, configs, libs})
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
+        // what versions before the kept builds left (OnDeviceGame)
+        for (String old : new String[] {"obj", "libtphdgame.so", "ready.json"}) OnDeviceGame.deleteTree(new File(storage, old));
+
+        // everything besides the source that an object depends on
+        String setup = OnDeviceGame.sha256(manifest.getJSONArray("cflags") + "|" + OnDeviceGame.assetStamp(this, "toolchain-data.zip"),
+            new File(sdk, "include/ppc.h"), new File(sdk, "include/recomp_table.h"));
+        File config = OnDeviceGame.config(this);
+        List<String> names = objectNames(config, setup);
+        if (names == null) {
+            translateAndCompile(storage, python, sources, toolchain, sdk, manifest.getJSONArray("cflags"), setup, config);
+            names = objectNames(config, setup);
+            if (names == null) throw new IOException("the compiled game code is incomplete");
+        }
+
+        // 3. link the objects with the runtime into the game library
+        File out = OnDeviceGame.libraryOf(this, OnDeviceGame.readText(config));
+        if (!out.isFile()) {
+            set(getString(R.string.setup_linking), "", 0, 0);
+            File tmp = new File(storage, "libtphdgame.so.tmp");
+            tmp.delete();
+            List<String> cmd = compiler(toolchain, "g++");
+            cmd.add("-fuse-ld=lld");
+            cmd.add("--ld-path=" + lib("libtphd-ld.lld-driver.so"));
+            JSONArray link = manifest.getJSONArray("link");
+            for (int i = 0; i < link.length(); i++) {
+                String a = link.getString(i);
+                if (a.equals("{gamecode}")) for (String n : names) cmd.add(new File(objects, n).getPath());
+                else cmd.add(a.replace("{sdk}", sdk.getPath()).replace("{out}", tmp.getPath()));
+            }
+            try {
+                exec(cmd, storage, null, null);
+            } catch (Exception first) {
+                if (cancelled) throw first;
+                Log.w(TAG, "linking failed, once more", first);  // lld on the device has crashed once and then worked
+                tmp.delete();
+                try {
+                    exec(cmd, storage, null, null);
+                } catch (Exception second) {
+                    // perhaps a damaged object: the next try compiles everything again instead of failing forever
+                    if (!cancelled) { OnDeviceGame.deleteTree(objects); OnDeviceGame.deleteTree(configs); }
+                    throw second;
+                }
+            }
+            // a library the app loads must not be writable (Android 14's rule for loaded code)
+            if (!tmp.setReadOnly()) throw new IOException("cannot finish " + tmp);
+            if (!tmp.renameTo(out)) throw new IOException("cannot write " + out);
+        }
+        prune(config, out);
+        set(getString(R.string.setup_done), "", 0, 0);
+    }
+
+    /** a config's objects, or null when it is not there, was made with another compiler setup or lost an object */
+    private List<String> objectNames(File config, String setup) {
+        try {
+            List<String> lines = new ArrayList<>(Arrays.asList(OnDeviceGame.readText(config).trim().split("\n")));
+            if (!lines.remove(0).equals(setup) || lines.isEmpty()) return null;
+            for (String n : lines) if (new File(OnDeviceGame.objects(this), n).length() == 0) return null;
+            return lines;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private void translateAndCompile(File storage, File python, File sources, File toolchain, File sdk, JSONArray cflags,
+                                     String setup, File config) throws Exception {
         // 1. translate the game's code (tools/recomp/recomp.py) to C in gen/, with the chosen Cemu code packs
-        String rpxStamp = OnDeviceGame.rpxStamp(this);
-        String packsStamp = CemuPacks.stamp(this);
-        String genStamp = OnDeviceGame.sha256(rpxStamp + "|" + OnDeviceGame.assetStamp(this, "python-src.zip") + "|" + packsStamp);
         File gen = new File(storage, "gen");
-        File obj = new File(storage, "obj");
-        String objStamp = OnDeviceGame.sha256(genStamp + "|" + manifest.getJSONArray("cflags"));
-        if (!stampIs(obj, objStamp) && !stampIs(gen, genStamp)) {
-            set(getString(R.string.setup_translating), "", 0, 0);
+        if (!stampIs(gen, config.getName())) {
             OnDeviceGame.deleteTree(gen);
-            OnDeviceGame.deleteTree(obj);
             String[] env = {"WWHD_PYTHON_HOME=" + python.getPath()};
             List<String> cmd = new ArrayList<>(Arrays.asList(lib("libtphd-python-driver.so"), "-u",
                 new File(sources, "tools/recomp/recomp.py").getPath(), OnDeviceGame.rpx(this).getPath(), gen.getPath()));
@@ -189,78 +250,82 @@ public class SetupService extends Service {
                 for (File pack : packs) resolve.add(CemuPacks.argument(pack));
                 exec(resolve, storage, env, line -> detail(line));
                 cmd.addAll(Arrays.asList("--cemu-patches", json.getPath()));
-                set(getString(R.string.setup_translating), "", 0, 0);
             }
+            set(getString(R.string.setup_translating), "", 0, 0);
             exec(cmd, storage, env, line -> detail(line));
-            stamp(gen, genStamp);
+            stamp(gen, config.getName());
         }
 
-        // 2. compile it, the biggest files first; objects that are already there stay
-        if (!stampIs(obj, objStamp)) {
-            obj.mkdirs();
-            File[] all = gen.listFiles((d, n) -> n.endsWith(".c"));
-            if (all == null || all.length == 0) throw new IOException("the translation made no code");
-            Arrays.sort(all, (a, b) -> Long.compare(b.length(), a.length()));
-            List<String> cc = compiler(toolchain, "gcc");
-            JSONArray cflags = manifest.getJSONArray("cflags");
-            for (int i = 0; i < cflags.length(); i++)
-                cc.add(cflags.getString(i).replace("{sdk}", sdk.getPath()).replace("{gen}", gen.getPath()));
-            int jobs = jobs();
-            String step = getString(R.string.setup_compiling);
-            AtomicInteger finished = new AtomicInteger();
-            set(step, getString(R.string.setup_compiling_jobs, jobs), 0, all.length);
-            ExecutorService pool = Executors.newFixedThreadPool(jobs);
-            try {
-                List<Future<?>> work = new ArrayList<>();
-                for (File source : all) {
-                    File o = new File(obj, source.getName() + ".o");
-                    if (o.isFile()) { progress(finished.incrementAndGet(), all.length); continue; }
-                    work.add(pool.submit(() -> {
-                        File tmp = new File(o.getPath() + ".tmp");
-                        List<String> cmd = new ArrayList<>(cc);
-                        cmd.addAll(Arrays.asList("-c", source.getPath(), "-o", tmp.getPath()));
-                        exec(cmd, gen, null, null);
-                        if (!tmp.renameTo(o)) throw new IOException("cannot write " + o);
-                        progress(finished.incrementAndGet(), all.length);
-                        return null;
-                    }));
-                }
-                for (Future<?> f : work) f.get();
-            } catch (java.util.concurrent.ExecutionException e) {
-                for (Process p : processes) p.destroy();  // one failed: the others' work is lost anyway
-                throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
-            } finally {
-                pool.shutdownNow();
-            }
-            stamp(obj, objStamp);
-            OnDeviceGame.deleteTree(gen);  // 230 MB of C; the objects are enough from here
+        // 2. compile what is not in objects/ yet, the biggest files first. funcs.h, which every source includes,
+        // only declares functions, all with the same type: it does not change an object whose source is the same
+        File objects = OnDeviceGame.objects(this);
+        File[] all = gen.listFiles((d, n) -> n.endsWith(".c"));
+        if (all == null || all.length == 0) throw new IOException("the translation made no code");
+        Arrays.sort(all);
+        StringBuilder record = new StringBuilder(setup).append('\n');
+        java.util.Map<File, File> missing = new java.util.LinkedHashMap<>();
+        for (File source : all) {
+            File o = new File(objects, OnDeviceGame.sha256(setup, source) + ".o");
+            record.append(o.getName()).append('\n');
+            if (o.length() == 0) missing.put(source, o);
         }
+        Log.i(TAG, "compiling " + missing.size() + " of " + all.length + " sources");
+        List<File> order = new ArrayList<>(missing.keySet());
+        order.sort((a, b) -> Long.compare(b.length(), a.length()));
+        List<String> cc = compiler(toolchain, "gcc");
+        for (int i = 0; i < cflags.length(); i++)
+            cc.add(cflags.getString(i).replace("{sdk}", sdk.getPath()).replace("{gen}", gen.getPath()));
+        int jobs = Math.max(1, Math.min(jobs(), order.size()));
+        AtomicInteger finished = new AtomicInteger(all.length - order.size());
+        set(getString(R.string.setup_compiling), getString(R.string.setup_compiling_jobs, jobs), finished.get(), all.length);
+        ExecutorService pool = Executors.newFixedThreadPool(jobs);
+        try {
+            List<Future<?>> work = new ArrayList<>();
+            for (File source : order) work.add(pool.submit(() -> {
+                File o = missing.get(source), tmp = new File(o.getPath() + ".tmp");
+                List<String> cmd = new ArrayList<>(cc);
+                cmd.addAll(Arrays.asList("-c", source.getPath(), "-o", tmp.getPath()));
+                exec(cmd, gen, null, null);
+                if (!tmp.renameTo(o)) throw new IOException("cannot write " + o);
+                progress(finished.incrementAndGet(), all.length);
+                return null;
+            }));
+            for (Future<?> f : work) f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            for (Process p : processes) p.destroy();  // one failed: the others' work is lost anyway
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        } finally {
+            pool.shutdownNow();
+        }
+        OnDeviceGame.writeText(config, record.toString());
+        OnDeviceGame.deleteTree(gen);  // 230 MB of C; the objects are enough from here
+    }
 
-        // 3. link the objects with the runtime into the game library
-        set(getString(R.string.setup_linking), "", 0, 0);
-        File out = OnDeviceGame.builtLibrary(this);
-        File tmp = new File(storage, "libtphdgame.so.tmp");
-        tmp.delete();
-        List<String> cmd = compiler(toolchain, "g++");
-        cmd.add("-fuse-ld=lld");
-        cmd.add("--ld-path=" + lib("libtphd-ld.lld-driver.so"));
-        JSONArray link = manifest.getJSONArray("link");
-        File[] objects = obj.listFiles((d, n) -> n.endsWith(".o"));
-        Arrays.sort(objects);
-        for (int i = 0; i < link.length(); i++) {
-            String a = link.getString(i);
-            if (a.equals("{gamecode}")) for (File o : objects) cmd.add(o.getPath());
-            else cmd.add(a.replace("{sdk}", sdk.getPath()).replace("{out}", tmp.getPath()));
-        }
-        exec(cmd, storage, null, null);
-        // a library the app loads must not be writable (Android 14's rule for loaded code)
-        if (!tmp.setReadOnly()) throw new IOException("cannot finish " + tmp);
-        out.delete();
-        if (!tmp.renameTo(out)) throw new IOException("cannot write " + out);
-        OnDeviceGame.writeText(OnDeviceGame.readyRecord(this), new JSONObject()
-            .put("sdk", OnDeviceGame.assetStamp(this, "runtime-sdk.zip")).put("rpx", rpxStamp)
-            .put("packs", packsStamp).toString());
-        set(getString(R.string.setup_done), "", 0, 0);
+    private static final int KEEP_LIBRARIES = 4, KEEP_CONFIGS = 8;
+
+    /** keeps the builds used last (one library when storage is short) and the objects of the kept configs */
+    private void prune(File config, File library) throws IOException {
+        config.setLastModified(System.currentTimeMillis());
+        library.setLastModified(System.currentTimeMillis());
+        boolean tight = storageLeft() < 3L << 30;
+        keepNewest(OnDeviceGame.libraries(this), tight ? 1 : KEEP_LIBRARIES);
+        keepNewest(OnDeviceGame.configs(this), tight ? 1 : KEEP_CONFIGS);
+        java.util.Set<String> used = new java.util.HashSet<>();
+        File[] kept = OnDeviceGame.configs(this).listFiles();
+        if (kept != null) for (File f : kept) used.addAll(Arrays.asList(OnDeviceGame.readText(f).split("\n")));
+        File[] all = OnDeviceGame.objects(this).listFiles();
+        if (all != null) for (File o : all) if (!used.contains(o.getName())) o.delete();
+    }
+
+    private long storageLeft() { return OnDeviceGame.storage(this).getUsableSpace(); }
+
+    private static void keepNewest(File dir, int count) {
+        File[] all = dir.listFiles();
+        if (all == null) return;
+        java.util.Map<File, Long> time = new java.util.HashMap<>();
+        for (File f : all) time.put(f, f.lastModified());
+        Arrays.sort(all, (a, b) -> Long.compare(time.get(b), time.get(a)));
+        for (int i = count; i < all.length; i++) all[i].delete();
     }
 
     private void addPack(Uri tree) throws Exception {
@@ -344,7 +409,6 @@ public class SetupService extends Service {
             if (game.exists() && !game.renameTo(old)) throw new IOException("cannot replace " + game);
             if (!fresh.renameTo(game)) throw new IOException("cannot write " + game);
             OnDeviceGame.deleteTree(old);
-            OnDeviceGame.readyRecord(this).delete();
         } finally {
             copy.delete();
         }

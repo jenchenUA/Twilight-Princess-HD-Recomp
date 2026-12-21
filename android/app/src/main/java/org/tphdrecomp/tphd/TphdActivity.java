@@ -16,6 +16,8 @@ import java.io.File;
 // The game: SDL loads the game library (OnDeviceGame: built on the device, or libmain.so from a PC
 // build) and runs its SDL_main (runtime/src/main.cpp).
 public class TphdActivity extends SDLActivity {
+    /** the game library of this process: with other packs chosen meanwhile, OnDeviceGame.library is another one */
+    private static String loaded;
     private GamePadDisplay gamePadDisplay;  // the GamePad picture on a second display (AYN Thor)
     @Override
     protected String[] getLibraries() {
@@ -26,12 +28,15 @@ public class TphdActivity extends SDLActivity {
     public void loadLibraries() {
         System.loadLibrary("SDL3");
         // its JNI functions (GamePadDisplay) too; without a game, onCreate goes to the setup screen
-        if (OnDeviceGame.isReady(this)) System.load(OnDeviceGame.library(this).getAbsolutePath());
+        if (OnDeviceGame.isReady(this)) {
+            loaded = OnDeviceGame.library(this).getAbsolutePath();
+            System.load(loaded);
+        }
     }
 
     @Override
     protected String getMainSharedObject() {
-        return OnDeviceGame.library(this).getAbsolutePath();
+        return loaded;
     }
 
     /**

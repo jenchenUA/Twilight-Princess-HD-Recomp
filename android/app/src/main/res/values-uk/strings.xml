@@ -38,7 +38,7 @@
     <string name="packs_preset">Пресет</string>
     <string name="packs_remove">Прибрати</string>
     <string name="packs_save">Зберегти</string>
-    <string name="packs_note">Папка пака (з rules.txt) або папка з паками, наприклад graphicPacks від Cemu, скопійована в Download. Патчі коду: після змін підготуйте гру знову. Паки файлів: встановлюються при наступному запуску гри.</string>
+    <string name="packs_note">Папка пака (з rules.txt) або папка з паками, наприклад graphicPacks від Cemu, скопійована в Download. Патчі коду: після змін підготуйте гру знову (компілюється лише змінений код); набори, які вже збиралися, готові одразу. Паки файлів: встановлюються при наступному запуску гри.</string>
     <string name="packs_copying">Копіювання паків</string>
     <string name="packs_added_prefix">Додано:</string>
     <string name="packs_added">Додано: паків коду — %1$d, паків файлів — %2$d</string>

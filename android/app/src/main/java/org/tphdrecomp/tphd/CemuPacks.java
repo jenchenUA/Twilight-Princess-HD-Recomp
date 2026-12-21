@@ -103,6 +103,7 @@ final class CemuPacks {
         final String name;
         final List<String> presets = new ArrayList<>();
         int defaultIndex;
+        boolean hasDefault;
         Category(String name) { this.name = name; }
     }
 
@@ -125,7 +126,10 @@ final class CemuPacks {
             }
             if (name == null) continue;
             Category cat = map.computeIfAbsent(category, Category::new);
-            if (isDefault) cat.defaultIndex = cat.presets.size();
+            if (isDefault && !cat.hasDefault) {  // the first one, as cemu_patches.py picks it
+                cat.hasDefault = true;
+                cat.defaultIndex = cat.presets.size();
+            }
             cat.presets.add(name);
         }
         return new ArrayList<>(map.values());
@@ -207,19 +211,48 @@ final class CemuPacks {
         return s.toString();
     }
 
-    /** what the code packs build into the game: their files and chosen presets */
-    static String stamp(Context c) {
-        if (codePacks(c).isEmpty()) return "";
-        StringBuilder s = new StringBuilder();
-        for (File pack : codePacks(c)) {
-            s.append(pack.getName()).append('|').append(choices(pack)).append('|');
-            File[] files = pack.listFiles();
-            if (files != null) {
-                Arrays.sort(files);
-                for (File f : files) s.append(f.getName()).append(':').append(f.length()).append(':').append(f.lastModified()).append(';');
-            }
+    private static String stampSeen = "", stampValue = "";
+
+    /** what the code packs build into the game: the contents of their files and the chosen presets, so a pack
+     * added again or a preset chosen back gives the stamp it had (the screen asks twice a second: the files
+     * are read only when their sizes or times change) */
+    static synchronized String stamp(Context c) {
+        List<File> packs = codePacks(c);
+        if (packs.isEmpty()) return "";
+        StringBuilder seen = new StringBuilder();
+        for (File pack : packs) {
+            seen.append(pack.getName()).append('|').append(choices(pack)).append('|');
+            for (File f : sources(pack))
+                seen.append(f.getName()).append(':').append(f.length()).append(':').append(f.lastModified()).append(';');
         }
-        return OnDeviceGame.sha256(s.toString());
+        if (seen.toString().equals(stampSeen)) return stampValue;
+        StringBuilder s = new StringBuilder();
+        try {
+            for (File pack : packs)
+                s.append(OnDeviceGame.sha256(pack.getName() + "|" + changedChoices(pack), sources(pack)));
+        } catch (IOException e) {  // being replaced right now: not a stamp to keep
+            return OnDeviceGame.sha256(seen.toString());
+        }
+        stampSeen = seen.toString();
+        return stampValue = OnDeviceGame.sha256(s.toString());
+    }
+
+    /** the choices that differ from the pack's defaults: choosing a default builds what choosing nothing does */
+    private static Map<String, String> changedChoices(File pack) {
+        Map<String, String> out = new java.util.TreeMap<>(choices(pack));
+        for (Category cat : categories(pack)) out.remove(cat.name, cat.presets.get(cat.defaultIndex));
+        return out;
+    }
+
+    /** the files cemu_patches.py reads */
+    private static File[] sources(File pack) {
+        File[] files = pack.listFiles(f -> {
+            String n = f.getName().toLowerCase();
+            return f.isFile() && (n.equals("rules.txt") || n.equals("patches.txt") || n.endsWith(".asm"));
+        });
+        if (files == null) return new File[0];
+        Arrays.sort(files);
+        return files;
     }
 
     // ---- import from a folder chosen with Android's picker
